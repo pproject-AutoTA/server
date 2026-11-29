@@ -7,7 +7,7 @@ import jakarta.validation.constraints.Size;
 
 import java.time.LocalDateTime;
 
-public record AssignmentRequest(
+public record ProfessorAssignmentRequest(
         @NotBlank(message = "과제명은 필수입니다")
         @Size(max = 100, message = "과제명은 100자 이하여야 합니다")
         String title,

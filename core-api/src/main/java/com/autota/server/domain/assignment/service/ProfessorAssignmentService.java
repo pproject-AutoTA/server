@@ -1,6 +1,6 @@
 package com.autota.server.domain.assignment.service;
 
-import com.autota.server.domain.assignment.dto.AssignmentRequest;
+import com.autota.server.domain.assignment.dto.ProfessorAssignmentRequest;
 import com.autota.server.domain.assignment.dto.ProfessorAssignmentResponse;
 import com.autota.server.domain.assignment.entity.Assignment;
 import com.autota.server.domain.assignment.repository.AssignmentRepository;
@@ -15,7 +15,7 @@ import java.time.ZoneId;
 
 @Service
 @RequiredArgsConstructor
-public class ProfessorAssignService {
+public class ProfessorAssignmentService {
     /** 요청·응답 시각은 Asia/Seoul 기준(명세). DB에는 Instant로 저장한다. */
     private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
 
@@ -23,7 +23,7 @@ public class ProfessorAssignService {
     private final CourseService courseService;
 
     @Transactional
-    public ProfessorAssignmentResponse assignCourse(AssignmentRequest request, Long courseId, AuthUser professor) {
+    public ProfessorAssignmentResponse createAssignment(ProfessorAssignmentRequest request, Long courseId, AuthUser professor) {
         courseService.checkAccess(courseId, professor); // 본인이 개설한 수업만
 
         Assignment assignment = assignmentRepository.save(
