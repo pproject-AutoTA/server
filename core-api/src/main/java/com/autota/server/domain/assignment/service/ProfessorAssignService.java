@@ -8,6 +8,7 @@ import com.autota.server.domain.auth.jwt.AuthUser;
 import com.autota.server.domain.course.service.CourseService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.time.ZoneId;
@@ -21,6 +22,7 @@ public class ProfessorAssignService {
     private final AssignmentRepository assignmentRepository;
     private final CourseService courseService;
 
+    @Transactional
     public ProfessorAssignmentResponse assignCourse(AssignmentRequest request, Long courseId, AuthUser professor) {
         courseService.checkAccess(courseId, professor); // 본인이 개설한 수업만
 
