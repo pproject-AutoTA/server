@@ -23,6 +23,7 @@ public class ProfessorCourseController {
 
     // 1.수업 개설
     @PostMapping("courses")
+    // TODO(course): @ResponseStatus와 안 쓰게 되는 import를 지운다. 201은 ApiResponse.created()를 보고 ApiResponseStatusAdvice가 맞춘다.
     @ResponseStatus(HttpStatus.CREATED)
     public ApiResponse<ProfessorCourseResponse> createCourse(@AuthenticationPrincipal AuthUser authUser,
                                                              @Valid @RequestBody ProfessorCourseRequest request) {
