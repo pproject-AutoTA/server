@@ -10,10 +10,10 @@ public record AssignmentResponse(
         LocalDateTime dueAt,
         /** 교수만 값, 학생은 null */
         Integer studentCount,
-        /** TODO(problem): problem 도메인이 생길 때까지 항상 빈 배열이다. */
+        /** 과제 안 표시 순서대로. 문제가 없으면 빈 배열 */
         List<Problem> problems
 ) {
-    /** TODO(problem·submission): 아직 값을 채우는 코드가 없다. 응답 모양만 명세(3번)대로 잡아 둔 것이다. */
+    /** TODO(submission): submittedStudentCount·mySubmission은 submission 도메인이 생길 때까지 항상 null이다. */
     public record Problem(
             Long id,
             String title,
