@@ -68,7 +68,7 @@ public class ProfessorProblemService {
         return new ProblemCreateResponse(problem.getId(), problem.getAssignmentId(), problem.getTitle(), testcases.size());
     }
 
-    /** 비공개 케이스까지 전부 내린다. */
+    /** 비공개 케이스까지 전부 내린다(응답 testcases에 isPublic=false인 케이스도 포함). */
     @Transactional(readOnly = true)
     public ProfessorProblemResponse getProblem(Long problemId, AuthUser professor) {
         Problem problem = problemRepository.findById(problemId)

@@ -3,7 +3,7 @@ package com.autota.server.domain.problem.dto;
 import java.time.LocalDateTime;
 import java.util.List;
 
-/** 문제 상세(학생). 테스트케이스는 공개 케이스만 내리고, 비공개는 개수에만 포함한다. */
+/** 문제 상세(학생). 테스트케이스는 공개 케이스만 내리고, 비공개는 개수에만 포함한다(응답 testcases에는 isPublic=true인 케이스만, totalTestcaseCount는 전체 수). */
 public record StudentProblemResponse (
         Long id,
         Long assignmentId,

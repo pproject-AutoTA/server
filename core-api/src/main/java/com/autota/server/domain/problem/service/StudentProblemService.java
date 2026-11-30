@@ -24,7 +24,7 @@ public class StudentProblemService {
     private final AssignmentQueryService assignmentQueryService;
     private final CourseService courseService;
 
-    /** 공개 케이스만 내리고, 비공개는 totalTestcaseCount에만 포함한다. */
+    /** 공개 케이스만 내리고, 비공개는 totalTestcaseCount에만 포함한다(응답 testcases에는 isPublic=true인 케이스만). */
     @Transactional(readOnly = true)
     public StudentProblemResponse getProblem(Long problemId, AuthUser student) {
         Problem problem = problemRepository.findById(problemId)
