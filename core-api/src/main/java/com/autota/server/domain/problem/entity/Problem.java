@@ -24,13 +24,13 @@ public class Problem {
     @Column(nullable = false)
     private String title;
 
-    @Column(nullable = false)
+    @Column(nullable = false, columnDefinition = "text")
     private String description;
 
-    @Column(nullable = false)
+    @Column(nullable = false, columnDefinition = "text")
     private String inputFormat;
 
-    @Column(nullable = false)
+    @Column(nullable = false, columnDefinition = "text")
     private String outputFormat;
 
     /** CPU 시간 기준(ADR 0004). API에서는 timeLimitMs. 100~10000. */

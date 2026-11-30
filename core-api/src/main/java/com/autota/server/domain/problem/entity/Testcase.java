@@ -28,10 +28,10 @@ public class Testcase {
                     "FOREIGN KEY (group_id, problem_id) REFERENCES testcase_groups (id, problem_id)"))
     private TestcaseGroup group;
 
-    @Column(nullable = false)
+    @Column(nullable = false, columnDefinition = "text")
     private String input;
 
-    @Column(nullable = false)
+    @Column(nullable = false, columnDefinition = "text")
     private String expectedOutput;
 
     /** 비공개 케이스는 학생에게 통과 개수만 보여 준다. */
