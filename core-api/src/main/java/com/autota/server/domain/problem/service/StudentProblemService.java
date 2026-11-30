@@ -1,6 +1,9 @@
 package com.autota.server.domain.problem.service;
 
+import com.autota.server.domain.assignment.dto.AssignmentInfo;
+import com.autota.server.domain.assignment.service.AssignmentQueryService;
 import com.autota.server.domain.auth.jwt.AuthUser;
+import com.autota.server.domain.course.service.CourseService;
 import com.autota.server.domain.problem.dto.StudentProblemResponse;
 import com.autota.server.domain.problem.entity.Problem;
 import com.autota.server.domain.problem.repository.ProblemRepository;
@@ -11,7 +14,6 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.LocalDateTime;
 import java.util.List;
 
 @Service
@@ -19,6 +21,8 @@ import java.util.List;
 public class StudentProblemService {
     private final ProblemRepository problemRepository;
     private final TestcaseRepository testcaseRepository;
+    private final AssignmentQueryService assignmentQueryService;
+    private final CourseService courseService;
 
     /** 공개 케이스만 내리고, 비공개는 totalTestcaseCount에만 포함한다. */
     @Transactional(readOnly = true)
@@ -26,16 +30,8 @@ public class StudentProblemService {
         Problem problem = problemRepository.findById(problemId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.PROBLEM_NOT_FOUND));
 
-        // TODO(assignment·course): 권한 확인이 없고 courseId·dueAt이 null이다.
-        //  배경과 선행 작업(AssignmentService.getInfo 만들기 등)은 ProfessorProblemService의 클래스 주석 참고.
-        //  아래 두 줄(courseId, dueAt = null)을 이렇게 바꾼다:
-        //      AssignmentInfo assignment = assignmentService.getInfo(problem.getAssignmentId());
-        //      courseService.checkAccess(assignment.courseId(), student); // 참여하지 않은 수업이면 COURSE-004
-        //      Long courseId = assignment.courseId();
-        //      LocalDateTime dueAt = assignment.dueAt();
-        //  지금 동작: 참여하지 않은 수업의 문제도 조회된다.
-        Long courseId = null;
-        LocalDateTime dueAt = null;
+        AssignmentInfo assignment = assignmentQueryService.getInfo(problem.getAssignmentId());
+        courseService.checkAccess(assignment.courseId(), student); // 참여하지 않은 수업이면 COURSE-004
 
         List<StudentProblemResponse.Testcase> testcases = testcaseRepository.findPublicByProblem(problem).stream()
                 .map(t -> new StudentProblemResponse.Testcase(t.getOrderNo(), t.getInput(), t.getExpectedOutput()))
@@ -44,7 +40,7 @@ public class StudentProblemService {
         return new StudentProblemResponse(
                 problem.getId(),
                 problem.getAssignmentId(),
-                courseId,
+                assignment.courseId(),
                 problem.getTitle(),
                 problem.getDescription(),
                 problem.getInputFormat(),
@@ -52,7 +48,7 @@ public class StudentProblemService {
                 problem.getCpuTimeLimitMs(),
                 problem.getMemoryLimitMb(),
                 problem.isAllowResubmit(),
-                dueAt,
+                assignment.dueAt(),
                 testcases,
                 (int) testcaseRepository.countByProblem(problem)
         );
