@@ -1,0 +1,9 @@
+# 이미지 빌드에 필요한 것은 Gradle 설정과 src/main 뿐이다.
+.gradle/
+build/
+out/
+bin/
+src/test/
+
+# 로컬에만 있는 프로필·시크릿 설정. 손으로 빌드해도 이미지에 들어가지 않게 한다.
+src/main/resources/application-*.yml

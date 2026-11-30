@@ -159,7 +159,7 @@ Docker 소켓 마운트는 호스트 root 권한과 같다. 로컬 전용이고 
 | `deploy/` | K8s 매니페스트. Deployment·Service, Ingress, Secret(설정값, 브로커 접속 정보, `imagePullSecrets`), judge 네임스페이스·NetworkPolicy·RBAC(judge-worker가 Job을 만들고 결과를 읽을 권한) |
 | `.github/workflows/` | 서비스별 워크플로. `paths:` 필터로 바뀐 서비스만 빌드 → GHCR 푸시 → 배포 |
 
-배포는 `main`에서만 나간다. `develop`은 빌드·테스트까지만 한다. 클러스터는 크레딧 때문에 쓰지 않을 때 `az aks stop`으로 내린다. 멈춘 동안 Deployment 등이 관리하는 객체는 유지되고, 다시 올릴 때는 15~30분 간격을 둔다. 멈춘 클러스터에는 배포 단계가 실패하므로 `main`에 머지하기 전에 클러스터를 올려 둔다.
+배포는 `develop`에서 나간다. `develop`에 push되면 바뀐 서비스의 이미지를 빌드해 GHCR에 올리고 클러스터에 적용한다. `main`은 쓰지 않는다(ADR 0013). 지금 워크플로는 GHCR 푸시까지만 하고, 클러스터 적용 단계는 AKS를 만들 때 붙인다. 클러스터는 크레딧 때문에 쓰지 않을 때 `az aks stop`으로 내린다. 멈춘 동안 Deployment 등이 관리하는 객체는 유지되고, 다시 올릴 때는 15~30분 간격을 둔다. 멈춘 클러스터에는 배포 단계가 실패하므로, 클러스터를 올린 뒤 워크플로를 다시 실행한다.
 
 ## 7. 저장소 구조
 

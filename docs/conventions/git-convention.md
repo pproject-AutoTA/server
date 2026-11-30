@@ -1,6 +1,6 @@
 # Git 컨벤션
 
-커밋(Angular 기반) · 브랜치(main/develop) · 이슈/PR 규칙. 커밋·브랜치 생성·PR 작성 시 참조.
+커밋(Angular 기반) · 브랜치(develop) · 이슈/PR 규칙. 커밋·브랜치 생성·PR 작성 시 참조.
 
 서버는 레포 하나(`server/`)에 서비스 여러 개가 들어 있다. 그래서 scope는 **서비스 또는 core-api 도메인** 단위로 잡는다.
 
@@ -118,21 +118,20 @@ feat(submission): 케이스별 메모리 사용량 저장 (#40)
 
 ## 3. 브랜치 전략
 
-배포는 시연 1회가 목표라 Git Flow에서 release를 뺀 형태로 간다.
+배포는 시연 1회가 목표라 `develop` 하나에 모으고 거기서 바로 배포한다. `main`은 쓰지 않는다.
 
 | 브랜치 | 역할 | 분기 | 머지 |
 | --- | --- | --- | --- |
-| main | 배포 (push 시 AKS 배포) | - | - |
-| develop | 개발 통합 (push 시 빌드·테스트만) | main | main |
+| develop | 개발 통합·배포 (push 시 빌드·테스트 → GHCR 푸시 → AKS 배포) | - | - |
 | feat/* | 기능 개발 | develop | develop |
 | fix/* | 버그 수정 | develop | develop |
 | refactor/* | 리팩토링 | develop | develop |
-| hotfix/* | 배포본 긴급 수정 | main | main, develop |
+| hotfix/* | 배포본 긴급 수정 | develop | develop |
 | docs/* | 문서·컨벤션 | develop | develop |
 | init/* | 초기 세팅 (구조·빌드) | develop | develop |
 | chore/* | 기타 설정·잡무 (소스 변경 X) | develop | develop |
 
-배포가 main에서만 나가는 이유: 배포 한 번마다 이미지 푸시·롤아웃이 일어나고, 클러스터 크레딧이 한정돼 있다. develop에 쌓았다가 묶어서 main으로 올린다.
+develop에서 바로 배포하는 이유: 클라이언트가 머지된 API를 바로 붙여 봐야 하고, 2인 팀에 시연 1회라 배포본을 따로 보호할 필요가 없다(ADR 0013). develop에 머지된 것이 곧 서버에 나가므로, PR의 빌드·테스트 통과와 Approve를 반드시 거친다.
 
 ### 네이밍
 
@@ -153,7 +152,7 @@ chore/#{이슈번호}/{주제}        예: chore/#7/gitignore-update
 
 ### 규칙
 
-- 작업 브랜치는 main 직접 머지 금지 (→ develop). hotfix만 main에 머지하고 develop에 역머지
+- 작업 브랜치는 hotfix를 포함해 모두 develop에서 따고 develop으로 머지한다. develop에 직접 push하지 않는다
 - 작업 전 항상 `git pull`
 - 한 브랜치 = 하나의 기능. 서비스 두 개를 건드려도 기능이 하나면 한 브랜치 (예: contracts 변경)
 - 머지된 브랜치는 즉시 삭제
@@ -222,4 +221,4 @@ AI 에이전트에게 커밋·브랜치·PR을 맡길 때도 이 순서대로 �
 - global 변경, sql 변경을 독립 커밋으로 분리했는가
 - contracts를 바꿨다면 보내는 쪽과 받는 쪽을 같은 PR에서 고쳤고, 기존 필드를 지우거나 이름을 바꾸지 않았는가
 - 브랜치명이 §3 패턴이고 소문자인가 (`{type}/#{이슈}/{주제}`)
-- 머지 대상이 맞는가 — 작업 브랜치 → develop, hotfix → main·develop (작업 브랜치 → main 직접 금지)
+- 머지 대상이 맞는가 — 작업 브랜치·hotfix → develop
