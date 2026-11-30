@@ -93,12 +93,13 @@ RabbitMQ 하나를 세 서비스가 같이 쓴다. 운영 브로커는 **클러�
 | --- | --- | --- |
 | CPU 시간 | 컨테이너 cgroup `cpu.stat`로 측정해 판정. `RLIMIT_CPU`는 안전장치(ADR 0004) | 같음 |
 | 벽시계 상한 | CPU 시간이 쌓이지 않는 대기 코드를 끊는 안전 상한(CPU 제한의 몇 배). 넘으면 TLE | 같음 |
-| 메모리 상한 | 케이스마다 자식 프로세스에 `RLIMIT_AS`, 값은 `ru_maxrss`. 컨테이너 `--memory`는 안전장치(ADR 0004) | 케이스마다 `RLIMIT_AS`, `resources.limits`(request = limit)는 안전장치 |
+| 메모리 상한 | 케이스마다 자식 프로세스에 `RLIMIT_AS`, 값은 `ru_maxrss`. RSS에 안 잡히는 메모리(memfd, tmpfs, 공유 메모리)는 실행 스크립트가 cgroup 사용량으로 감시한다. 컨테이너 `--memory`는 안전장치(ADR 0004) | 같음. `resources.limits`(request = limit)는 안전장치 |
+| 케이스 간 상태 | 케이스마다 프로세스·작업 디렉터리·IPC를 비운다. `--ipc none`으로 `/dev/shm`을 없앤다 | 같음. Pod에는 `/dev/shm`이 항상 있어 실행 스크립트가 비운다 |
 | 출력 상한 | 1MB 초과 시 중단, RE | 같음 |
 | 네트워크 | `--network none` | NetworkPolicy로 judge 네임스페이스 ingress·egress 기본 거부. Pod에는 네트워크를 끄는 옵션이 없다 |
 | 파일시스템 | `--read-only` + 작업 디렉터리만 쓰기 | `readOnlyRootFilesystem` + `emptyDir` 작업 디렉터리 |
 | 사용자·권한 | `--user`, `--cap-drop ALL` | `runAsNonRoot`, `capabilities.drop: [ALL]` |
-| 프로세스 수 | `--pids-limit` | Pod spec으로는 못 건다. 노드 풀 kubelet 설정(`podMaxPids`)으로 걸거나, 실행 스크립트의 `RLIMIT_NPROC`로 양쪽 공통 적용 **(미정)** |
+| 프로세스 수 | `--pids-limit` | Pod spec으로는 못 건다. 채점 노드 풀의 kubelet 설정(`podMaxPids`)으로 건다. `RLIMIT_NPROC`는 같은 UID의 프로세스를 컨테이너 구분 없이 세서, 한 제출의 fork 폭탄이 같은 노드의 다른 채점을 막으므로 쓰지 않는다 |
 | 배치 | — | 채점 노드 풀에 taint, Job에 toleration. 다른 워크로드는 못 오지만 DaemonSet(kube-proxy, CNI 등)은 모든 노드에 뜬다 |
 
 NetworkPolicy는 정책을 지원하는 네트워크 플러그인이 없으면 에러 없이 무시된다. AKS 기본값은 `networkPolicy: none`이라 클러스터 생성 시 정책 엔진을 명시해서 켜고, 채점 Pod 안에서 외부 접속이 실패하는지 테스트로 확인한다.
@@ -119,7 +120,7 @@ NetworkPolicy는 정책을 지원하는 네트워크 플러그인이 없으면 �
 | judge-image | compose가 먼저 빌드한다. judge-worker가 기동 전에 이미지가 있어야 한다 |
 | 채점 컨테이너 | judge-worker가 호스트 Docker 소켓(`/var/run/docker.sock`)을 마운트해 호스트 Docker로 띄운다 |
 
-Docker 소켓 마운트는 호스트 root 권한과 같다. 로컬 전용이고 운영에는 없다. judge-worker가 컨테이너 안에서 호스트 Docker에 bind mount를 요청하면 경로가 호스트 기준이어야 해서 꼬인다. 학생 코드와 입력은 bind mount 대신 표준 입력이나 tar로 넘긴다 **(미정)**.
+Docker 소켓 마운트는 호스트 root 권한과 같다. 로컬 전용이고 운영에는 없다. judge-worker가 컨테이너 안에서 호스트 Docker에 bind mount를 요청하면 경로가 호스트 기준이어야 해서 꼬인다. 학생 코드와 입력은 bind mount 대신 채점 컨테이너의 표준 입력으로 넘긴다. `JudgeRequest` JSON을 그대로 넣고, 케이스별 결과를 표준 출력에서 한 줄씩 읽는다(`judge-image/README.md`).
 
 프로파일은 `dev`. 설정값은 `.env`에서 환경 변수로 주입한다(키 목록은 `.env.example`).
 
@@ -158,7 +159,7 @@ Docker 소켓 마운트는 호스트 root 권한과 같다. 로컬 전용이고 
 | `deploy/` | K8s 매니페스트. Deployment·Service, Ingress, Secret(설정값, 브로커 접속 정보, `imagePullSecrets`), judge 네임스페이스·NetworkPolicy·RBAC(judge-worker가 Job을 만들고 결과를 읽을 권한) |
 | `.github/workflows/` | 서비스별 워크플로. `paths:` 필터로 바뀐 서비스만 빌드 → GHCR 푸시 → 배포 |
 
-배포는 `main`에서만 나간다. `develop`은 빌드·테스트까지만 한다. 클러스터는 크레딧 때문에 쓰지 않을 때 `az aks stop`으로 내린다. 멈춘 동안 Deployment 등이 관리하는 객체는 유지되고, 다시 올릴 때는 15~30분 간격을 둔다. 멈춘 클러스터에는 배포 단계가 실패하므로 `main`에 머지하기 전에 클러스터를 올려 둔다.
+배포는 `develop`에서 나간다. `develop`에 push되면 바뀐 서비스의 이미지를 빌드해 GHCR에 올리고 클러스터에 적용한다. `main`은 쓰지 않는다(ADR 0013). 지금 워크플로는 GHCR 푸시까지만 하고, 클러스터 적용 단계는 AKS를 만들 때 붙인다. 클러스터는 크레딧 때문에 쓰지 않을 때 `az aks stop`으로 내린다. 멈춘 동안 Deployment 등이 관리하는 객체는 유지되고, 다시 올릴 때는 15~30분 간격을 둔다. 멈춘 클러스터에는 배포 단계가 실패하므로, 클러스터를 올린 뒤 워크플로를 다시 실행한다.
 
 ## 7. 저장소 구조
 
