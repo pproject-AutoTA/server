@@ -41,7 +41,7 @@ public record ProblemCreateRequest(
 
         @NotEmpty(message = "테스트케이스는 1건 이상이어야 합니다")
         @Valid
-        List<Testcase> testcases
+        List<@NotNull(message = "테스트케이스는 null일 수 없습니다") Testcase> testcases
 ) {
     public record Testcase(
             /** 입력이 없는 문제도 있어 빈 문자열은 허용한다. */
