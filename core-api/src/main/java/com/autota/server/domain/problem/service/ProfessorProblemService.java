@@ -71,7 +71,7 @@ public class ProfessorProblemService {
         // shortcut: 동시에 등록하면 순서가 겹칠 수 있다, 표시 순서를 바꾸는 기능(C7)이 생기면 다시 본다
         int orderNo = (int) problemRepository.countByAssignmentId(assignmentId) + 1;
 
-        Problem problem = problemRepository.save(new Problem(
+        Problem problem = problemRepository.save(Problem.create(
                 assignmentId,
                 request.title(),
                 request.description(),
@@ -84,13 +84,13 @@ public class ProfessorProblemService {
         ));
 
         TestcaseGroup group = testcaseGroupRepository.save(
-                new TestcaseGroup(problem, null, new BigDecimal("100"), ScoringMode.RATIO, 1)
+                TestcaseGroup.create(problem, null, new BigDecimal("100"), ScoringMode.RATIO, 1)
         );
 
         List<Testcase> testcases = new ArrayList<>();
         for (int i = 0; i < request.testcases().size(); i++) {
             ProblemCreateRequest.Testcase t = request.testcases().get(i);
-            testcases.add(new Testcase(problem, group, t.input(), t.expectedOutput(), t.isPublic(), i + 1));
+            testcases.add(Testcase.create(problem, group, t.input(), t.expectedOutput(), t.isPublic(), i + 1));
         }
         testcaseRepository.saveAll(testcases);
 

@@ -5,6 +5,8 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
+import java.time.Instant;
+
 @Entity
 @Table(name = "testcases",
         uniqueConstraints = @UniqueConstraint(columnNames = {"problem_id", "order_no"}))
@@ -21,7 +23,9 @@ public class Testcase {
     private Problem problem;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "group_id", nullable = false)
+    @JoinColumn(name = "group_id", nullable = false,
+            foreignKey = @ForeignKey(foreignKeyDefinition =
+                    "FOREIGN KEY (group_id, problem_id) REFERENCES testcase_groups (id, problem_id)"))
     private TestcaseGroup group;
 
     @Column(nullable = false)
@@ -38,13 +42,23 @@ public class Testcase {
     @Column(nullable = false)
     private int orderNo;
 
-    public Testcase(Problem problem, TestcaseGroup group, String input, String expectedOutput,
-                    boolean isPublic, int orderNo) {
+    /** create()가 채운다. 이후 수정 불가. */
+    @Column(name = "created_at", nullable = false, updatable = false)
+    private Instant createdAt;
+
+    private Testcase(Problem problem, TestcaseGroup group, String input, String expectedOutput,
+                     boolean isPublic, int orderNo, Instant createdAt) {
         this.problem = problem;
         this.group = group;
         this.input = input;
         this.expectedOutput = expectedOutput;
         this.isPublic = isPublic;
         this.orderNo = orderNo;
+        this.createdAt = createdAt;
+    }
+
+    public static Testcase create(Problem problem, TestcaseGroup group, String input, String expectedOutput,
+                                  boolean isPublic, int orderNo) {
+        return new Testcase(problem, group, input, expectedOutput, isPublic, orderNo, Instant.now());
     }
 }

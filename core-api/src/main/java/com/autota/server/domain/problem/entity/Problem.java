@@ -5,6 +5,8 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
+import java.time.Instant;
+
 @Entity
 @Table(name = "problems")
 @Getter
@@ -51,8 +53,12 @@ public class Problem {
     @Column(nullable = false)
     private int orderNo;
 
-    public Problem(Long assignmentId, String title, String description, String inputFormat, String outputFormat,
-                   int cpuTimeLimitMs, int memoryLimitMb, boolean allowResubmit, int orderNo) {
+    /** create()가 채운다. 이후 수정 불가. */
+    @Column(name = "created_at", nullable = false, updatable = false)
+    private Instant createdAt;
+
+    private Problem(Long assignmentId, String title, String description, String inputFormat, String outputFormat,
+                    int cpuTimeLimitMs, int memoryLimitMb, boolean allowResubmit, int orderNo, Instant createdAt) {
         this.assignmentId = assignmentId;
         this.title = title;
         this.description = description;
@@ -62,6 +68,14 @@ public class Problem {
         this.memoryLimitMb = memoryLimitMb;
         this.allowResubmit = allowResubmit;
         this.orderNo = orderNo;
+        this.createdAt = createdAt;
         this.status = ProblemStatus.PUBLISHED; // Must에서는 등록 즉시 학생에게 보인다
+    }
+
+    public static Problem create(Long assignmentId, String title, String description, String inputFormat,
+                                 String outputFormat, int cpuTimeLimitMs, int memoryLimitMb, boolean allowResubmit,
+                                 int orderNo) {
+        return new Problem(assignmentId, title, description, inputFormat, outputFormat,
+                cpuTimeLimitMs, memoryLimitMb, allowResubmit, orderNo, Instant.now());
     }
 }

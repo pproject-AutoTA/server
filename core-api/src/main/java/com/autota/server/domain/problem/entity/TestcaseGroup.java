@@ -6,10 +6,13 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 
 /** Must에서는 문제 등록 때 서버가 그룹 1개(100점, RATIO)를 만들어 모든 케이스를 넣는다. S2에서 교수가 나눈다. */
 @Entity
-@Table(name = "testcase_groups")
+// testcases의 복합 FK(group_id, problem_id)가 참조한다.
+@Table(name = "testcase_groups",
+        uniqueConstraints = @UniqueConstraint(columnNames = {"id", "problem_id"}))
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class TestcaseGroup {
@@ -34,11 +37,22 @@ public class TestcaseGroup {
     @Column(nullable = false)
     private int orderNo;
 
-    public TestcaseGroup(Problem problem, String name, BigDecimal score, ScoringMode scoringMode, int orderNo) {
+    /** create()가 채운다. 이후 수정 불가. */
+    @Column(name = "created_at", nullable = false, updatable = false)
+    private Instant createdAt;
+
+    private TestcaseGroup(Problem problem, String name, BigDecimal score, ScoringMode scoringMode, int orderNo,
+                          Instant createdAt) {
         this.problem = problem;
         this.name = name;
         this.score = score;
         this.scoringMode = scoringMode;
         this.orderNo = orderNo;
+        this.createdAt = createdAt;
+    }
+
+    public static TestcaseGroup create(Problem problem, String name, BigDecimal score, ScoringMode scoringMode,
+                                       int orderNo) {
+        return new TestcaseGroup(problem, name, score, scoringMode, orderNo, Instant.now());
     }
 }
