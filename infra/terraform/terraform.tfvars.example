@@ -1,0 +1,10 @@
+# 복사해서 terraform.tfvars 로 쓴다. terraform.tfvars 는 커밋하지 않는다.
+
+# az account show --query id -o tsv
+subscription_id = "00000000-0000-0000-0000-000000000000"
+
+# 채점 노드. judge-worker를 올릴 때 1로 바꾼다.
+judge_node_count = 0
+
+# 예산 알림을 받을 메일. 비워 두면 예산을 만들지 않는다.
+budget_alert_emails = []
