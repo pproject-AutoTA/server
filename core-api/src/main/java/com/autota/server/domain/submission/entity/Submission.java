@@ -9,7 +9,8 @@ import java.time.Instant;
 
 @Entity
 @Table(name = "submissions",
-        indexes = @Index(columnList = "problem_id, student_id, submitted_at DESC"))
+        indexes = @Index(columnList = "problem_id, student_id, submitted_at DESC"),
+        check = @CheckConstraint(constraint = "octet_length(code) <= 65536"))
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class Submission {
@@ -57,11 +58,15 @@ public class Submission {
     /** 결과 반영 시각. DONE·FAILED에서 채운다. */
     private Instant judgedAt;
 
-    public Submission(Long problemId, Long studentId, String code) {
+    private Submission(Long problemId, Long studentId, String code, Instant submittedAt) {
         this.problemId = problemId;
         this.studentId = studentId;
         this.code = code;
         this.status = SubmissionStatus.PENDING;
-        this.submittedAt = Instant.now();
+        this.submittedAt = submittedAt;
+    }
+
+    public static Submission create(Long problemId, Long studentId, String code) {
+        return new Submission(problemId, studentId, code, Instant.now());
     }
 }

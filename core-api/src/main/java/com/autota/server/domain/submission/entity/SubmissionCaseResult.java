@@ -4,6 +4,8 @@ import jakarta.persistence.*;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import org.hibernate.annotations.OnDelete;
+import org.hibernate.annotations.OnDeleteAction;
 
 /** 케이스별 채점 결과. 비공개 케이스 행도 저장한다. */
 @Entity
@@ -18,6 +20,7 @@ public class SubmissionCaseResult {
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "submission_id", nullable = false)
+    @OnDelete(action = OnDeleteAction.CASCADE)
     private Submission submission;
 
     /** 다른 도메인(problem)이라 id만 들고 있는다. */
@@ -38,13 +41,18 @@ public class SubmissionCaseResult {
     @Column(columnDefinition = "text")
     private String actualOutput;
 
-    public SubmissionCaseResult(Submission submission, Long testcaseId, Verdict verdict,
-                                Integer cpuTimeMs, Integer memoryKb, String actualOutput) {
+    private SubmissionCaseResult(Submission submission, Long testcaseId, Verdict verdict,
+                                 Integer cpuTimeMs, Integer memoryKb, String actualOutput) {
         this.submission = submission;
         this.testcaseId = testcaseId;
         this.verdict = verdict;
         this.cpuTimeMs = cpuTimeMs;
         this.memoryKb = memoryKb;
         this.actualOutput = actualOutput;
+    }
+
+    public static SubmissionCaseResult create(Submission submission, Long testcaseId, Verdict verdict,
+                                              Integer cpuTimeMs, Integer memoryKb, String actualOutput) {
+        return new SubmissionCaseResult(submission, testcaseId, verdict, cpuTimeMs, memoryKb, actualOutput);
     }
 }

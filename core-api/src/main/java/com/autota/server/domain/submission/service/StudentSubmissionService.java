@@ -130,7 +130,7 @@ public class StudentSubmissionService {
         //               .ifPresent(last -> { throw new BusinessException(ErrorCode.RESUBMIT_NOT_ALLOWED); });
         //   }
 
-        Submission submission = submissionRepository.save(new Submission(problemId, user.id(), code));
+        Submission submission = submissionRepository.save(Submission.create(problemId, user.id(), code));
 
         // 나중에 5) 채점 요청 발행. JudgePublisher를 필드로 주입한다.
         //   shortcut: 발행이 실패하면 제출이 PENDING에 남는다, 실제로 생기면 outbox나 재발행 배치로 바꾼다

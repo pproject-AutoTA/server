@@ -4,6 +4,8 @@ import jakarta.persistence.*;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import org.hibernate.annotations.OnDelete;
+import org.hibernate.annotations.OnDeleteAction;
 
 import java.time.Instant;
 
@@ -19,6 +21,7 @@ public class JudgeFailure {
 
     @OneToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "submission_id", nullable = false, unique = true)
+    @OnDelete(action = OnDeleteAction.CASCADE)
     private Submission submission;
 
     @Column(nullable = false)
@@ -31,10 +34,14 @@ public class JudgeFailure {
     @Column(nullable = false)
     private Instant failedAt;
 
-    public JudgeFailure(Submission submission, int retryCount, String reason, Instant failedAt) {
+    private JudgeFailure(Submission submission, int retryCount, String reason, Instant failedAt) {
         this.submission = submission;
         this.retryCount = retryCount;
         this.reason = reason;
         this.failedAt = failedAt;
+    }
+
+    public static JudgeFailure create(Submission submission, int retryCount, String reason) {
+        return new JudgeFailure(submission, retryCount, reason, Instant.now());
     }
 }
