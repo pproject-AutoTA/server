@@ -1,0 +1,17 @@
+# 외부 진입. Ingress 컨트롤러를 정하기 전이라 LoadBalancer로 공인 IP를 직접 받는다.
+# 평문 HTTP다. Ingress와 HTTPS를 붙이면 ClusterIP로 바꾼다(deploy/README.md).
+apiVersion: v1
+kind: Service
+metadata:
+  name: core-api
+  namespace: autota
+  labels:
+    app: core-api
+spec:
+  type: LoadBalancer
+  selector:
+    app: core-api
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

@@ -1,0 +1,90 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: core-api
+  namespace: autota
+  labels:
+    app: core-api
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: core-api
+  template:
+    metadata:
+      labels:
+        app: core-api
+    spec:
+      # GHCR 패키지가 비공개일 때 쓴다. 공개면 이 Secret이 없어도 받는다(deploy/README.md).
+      imagePullSecrets:
+        - name: ghcr-pull
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: core-api
+          # 태그는 kustomization.yaml의 images에서 정한다.
+          image: ghcr.io/pproject-autota/core-api
+          ports:
+            - name: http
+              containerPort: 8080
+          # DB 주소·계정과 JWT 키. 사람이 직접 만든다(deploy/README.md).
+          envFrom:
+            - secretRef:
+                name: core-api-secret
+          env:
+            # 브라우저에서 API를 부를 프론트 오리진(쉼표로 구분).
+            - name: CORS_ALLOWED_ORIGINS
+              value: "http://localhost:3000,http://localhost:5173"
+            # Supabase 풀러(세션 모드)는 연결 하나가 풀러 연결 하나를 점유한다(ADR 0005).
+            # 기본값 10이면 롤아웃 중 두 Pod가 20개를 잡아 풀러 한도를 넘는다.
+            - name: SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE
+              value: "4"
+            # sql/schema.sql이 생기기 전까지 Hibernate가 엔티티대로 테이블을 만든다.
+            # 컬럼 삭제·타입 변경은 반영하지 못한다. schema.sql이 들어오면 지운다.
+            - name: SPRING_JPA_HIBERNATE_DDL_AUTO
+              value: "update"
+            # 브로커를 붙이기 전이라 헬스 체크에서 RabbitMQ를 뺀다. judge-worker를 배포할 때 지운다.
+            - name: MANAGEMENT_HEALTH_RABBIT_ENABLED
+              value: "false"
+          resources:
+            requests:
+              cpu: 100m
+              memory: 512Mi
+            # 이미지가 힙을 한도의 75%로 잡는다. 1Gi보다 작게 주지 않는다(core-api/Dockerfile).
+            limits:
+              memory: 1Gi
+          # 버스트형 노드라 기동이 느릴 수 있다. 최대 150초까지 기다린다.
+          startupProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: http
+            periodSeconds: 5
+            failureThreshold: 30
+          # 버스트형 노드에서 GC가 길어져도 재시작되지 않게 응답을 3초까지 기다린다.
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 3
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 3
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            # 루트 파일시스템이 읽기 전용이라 Tomcat 임시 폴더를 따로 준다.
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
