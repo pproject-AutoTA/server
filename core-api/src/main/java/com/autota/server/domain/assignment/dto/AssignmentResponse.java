@@ -1,5 +1,8 @@
 package com.autota.server.domain.assignment.dto;
 
+import com.autota.server.domain.submission.entity.SubmissionStatus;
+import com.autota.server.domain.submission.entity.Verdict;
+
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -13,7 +16,6 @@ public record AssignmentResponse(
         /** 과제 안 표시 순서대로. 문제가 없으면 빈 배열 */
         List<Problem> problems
 ) {
-    /** TODO(submission): submittedStudentCount·mySubmission은 submission 도메인이 생길 때까지 항상 null이다. */
     public record Problem(
             Long id,
             String title,
@@ -27,13 +29,12 @@ public record AssignmentResponse(
     ) {
     }
 
-    /** TODO(submission): status·verdict는 submission 도메인에 enum이 생기면 String 대신 그 타입으로 바꾼다. */
+    /** 내 성적 대상 제출(마지막 제출). */
     public record MySubmission(
             Long submissionId,
-            /** PENDING, RUNNING, DONE, FAILED */
-            String status,
+            SubmissionStatus status,
             /** 채점 전에는 null */
-            String verdict,
+            Verdict verdict,
             /** 채점 전에는 null */
             Integer passedCount,
             int totalCount,

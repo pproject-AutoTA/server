@@ -7,6 +7,8 @@ import com.autota.server.domain.auth.jwt.AuthUser;
 import com.autota.server.domain.course.service.CourseService;
 import com.autota.server.domain.problem.dto.ProblemSummary;
 import com.autota.server.domain.problem.service.ProblemQueryService;
+import com.autota.server.domain.submission.dto.LatestSubmission;
+import com.autota.server.domain.submission.service.SubmissionQueryService;
 import com.autota.server.domain.user.entity.Role;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -26,6 +28,7 @@ public class AssignmentService {
     private final AssignmentRepository assignmentRepository;
     private final CourseService courseService;
     private final ProblemQueryService problemQueryService;
+    private final SubmissionQueryService submissionQueryService;
 
     /** 학생은 참여한 수업, 교수는 개설한 수업의 과제를 마감순으로 본다. */
     @Transactional(readOnly = true)
@@ -37,11 +40,22 @@ public class AssignmentService {
 
         List<Assignment> assignments = assignmentRepository.findByCourseIdOrderByDueAtAsc(courseId);
 
-        // 과제마다 조회하면 N+1이 되므로 과제 id 목록으로 한 번에 가져와 과제별로 묶는다.
-        Map<Long, List<AssignmentResponse.Problem>> problemsByAssignment = problemQueryService
-                .getSummaries(assignments.stream().map(Assignment::getId).toList()).stream()
-                .collect(Collectors.groupingBy(ProblemSummary::assignmentId,
-                        Collectors.mapping(AssignmentService::toProblem, Collectors.toList())));
+        // 과제마다 조회하면 N+1이 되므로 과제 id 목록으로 한 번에 가져와 과제별로 묶는다. 제출 정보도 문제 id 목록으로 한 번에.
+        List<ProblemSummary> problems = problemQueryService
+                .getSummaries(assignments.stream().map(Assignment::getId).toList());
+        List<Long> problemIds = problems.stream().map(ProblemSummary::id).toList();
+        // 제출한 학생 수는 교수에게만, 내 제출은 학생에게만 내린다(반대쪽은 null).
+        Map<Long, Integer> submittedCounts = user.is(Role.PROFESSOR)
+                ? submissionQueryService.countSubmittedStudents(problemIds) : null;
+        Map<Long, LatestSubmission> mySubmissions = user.is(Role.PROFESSOR)
+                ? Map.of() : submissionQueryService.getLatestSubmissions(user.id(), problemIds);
+
+        Map<Long, List<AssignmentResponse.Problem>> problemsByAssignment = problems.stream()
+                .collect(Collectors.groupingBy(ProblemSummary::assignmentId, Collectors.mapping(
+                        problem -> toProblem(problem,
+                                submittedCounts == null ? null : submittedCounts.getOrDefault(problem.id(), 0),
+                                mySubmissions.get(problem.id())),
+                        Collectors.toList())));
 
         return assignments.stream()
                 .map(assignment -> new AssignmentResponse(
@@ -54,18 +68,21 @@ public class AssignmentService {
                 .toList();
     }
 
-    private static AssignmentResponse.Problem toProblem(ProblemSummary problem) {
-        // TODO(submission): submission 도메인이 생기면 아래 두 필드를 채운다. 지금은 항상 null이다.
-        //  - submittedStudentCount: 한 번 이상 제출한 학생 수. 교수만 값, 학생은 null.
-        //  - mySubmission: 내 최신 제출 1건. 학생만 값, 제출이 없거나 교수면 null.
-        //  - 문제마다 조회하지 않고 문제 id 목록으로 한 번에 가져온다.
+    private static AssignmentResponse.Problem toProblem(ProblemSummary problem, Integer submittedStudentCount,
+                                                        LatestSubmission mine) {
         return new AssignmentResponse.Problem(
                 problem.id(),
                 problem.title(),
                 problem.resubmitAllowed(),
                 (int) problem.testcaseCount(),
-                null,
-                null
+                submittedStudentCount,
+                mine == null ? null : new AssignmentResponse.MySubmission(
+                        mine.id(),
+                        mine.status(),
+                        mine.verdict(),
+                        mine.passedCount(),
+                        (int) problem.testcaseCount(),
+                        LocalDateTime.ofInstant(mine.submittedAt(), SEOUL))
         );
     }
 }
