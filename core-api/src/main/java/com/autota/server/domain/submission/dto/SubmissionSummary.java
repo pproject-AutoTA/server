@@ -1,4 +1,4 @@
-package com.autota.server.domain.submission.repository;
+package com.autota.server.domain.submission.dto;
 
 import com.autota.server.domain.submission.entity.SubmissionStatus;
 import com.autota.server.domain.submission.entity.Verdict;

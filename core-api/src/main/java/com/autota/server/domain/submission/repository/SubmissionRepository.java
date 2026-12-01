@@ -1,6 +1,7 @@
 package com.autota.server.domain.submission.repository;
 
 import com.autota.server.domain.submission.dto.LatestSubmission;
+import com.autota.server.domain.submission.dto.SubmissionSummary;
 import com.autota.server.domain.submission.entity.Submission;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
@@ -16,7 +17,7 @@ public interface SubmissionRepository extends JpaRepository<Submission, Long> {
     Optional<Submission> findFirstByProblemIdAndStudentIdOrderBySubmittedAtDescIdDesc(Long problemId, Long studentId);
 
     /** 한 학생이 한 문제에 낸 제출 이력. 최신순이라 첫 행이 성적 대상(마지막 제출)이다. */
-    @Query("select new com.autota.server.domain.submission.repository.SubmissionSummary("
+    @Query("select new com.autota.server.domain.submission.dto.SubmissionSummary("
             + "s.id, s.status, s.verdict, s.passedCount, s.submittedAt) "
             + "from Submission s "
             + "where s.studentId = :studentId and s.problemId = :problemId "

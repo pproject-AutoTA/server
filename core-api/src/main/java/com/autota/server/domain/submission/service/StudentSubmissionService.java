@@ -8,6 +8,7 @@ import com.autota.server.domain.problem.dto.ProblemJudgeInfo;
 import com.autota.server.domain.problem.service.ProblemQueryService;
 import com.autota.server.domain.submission.dto.MySubmissionDetailResponse;
 import com.autota.server.domain.submission.dto.MySubmissionsResponse;
+import com.autota.server.domain.submission.dto.SubmissionSummary;
 import com.autota.server.domain.submission.dto.SubmitResponse;
 import com.autota.server.domain.submission.entity.Submission;
 import com.autota.server.domain.submission.entity.SubmissionCaseResult;
@@ -16,7 +17,6 @@ import com.autota.server.domain.submission.messaging.JudgePublisher;
 import com.autota.server.domain.submission.messaging.JudgeRequest;
 import com.autota.server.domain.submission.repository.SubmissionCaseResultRepository;
 import com.autota.server.domain.submission.repository.SubmissionRepository;
-import com.autota.server.domain.submission.repository.SubmissionSummary;
 import com.autota.server.global.exception.BusinessException;
 import com.autota.server.global.exception.ErrorCode;
 import lombok.RequiredArgsConstructor;
@@ -60,8 +60,8 @@ public class StudentSubmissionService {
         return summary.stream()
                 .map(s -> new MySubmissionsResponse(
                         s.id(),
-                        s.status().name(),
-                        s.verdict() == null ? null : s.verdict().name(), // 채점 전이면 null
+                        s.status(),
+                        s.verdict(),
                         s.passedCount(),
                         totalCount,
                         LocalDateTime.ofInstant(s.submittedAt(), SEOUL),
@@ -94,7 +94,7 @@ public class StudentSubmissionService {
                     .filter(t -> (closed || t.isPublic()) && results.containsKey(t.id()))
                     .map(t -> {
                         SubmissionCaseResult r = results.get(t.id());
-                        return new MySubmissionDetailResponse.Testcase(t.no(), t.isPublic(), r.getVerdict().name(),
+                        return new MySubmissionDetailResponse.Testcase(t.no(), t.isPublic(), r.getVerdict(),
                                 r.getCpuTimeMs(), t.input(), t.expectedOutput(), r.getActualOutput());
                     })
                     .toList();
@@ -103,8 +103,8 @@ public class StudentSubmissionService {
         return new MySubmissionDetailResponse(
                 s.getId(),
                 s.getProblemId(),
-                s.getStatus().name(),
-                s.getVerdict() == null ? null : s.getVerdict().name(),
+                s.getStatus(),
+                s.getVerdict(),
                 s.getCode(),
                 LocalDateTime.ofInstant(s.getSubmittedAt(), SEOUL),
                 s.getJudgedAt() == null ? null : LocalDateTime.ofInstant(s.getJudgedAt(), SEOUL),
@@ -159,7 +159,7 @@ public class StudentSubmissionService {
         return new SubmitResponse(
                 submission.getId(),
                 submission.getProblemId(),
-                submission.getStatus().name(),
+                submission.getStatus(),
                 LocalDateTime.ofInstant(submission.getSubmittedAt(), SEOUL));
     }
 }

@@ -1,14 +1,13 @@
 package com.autota.server.domain.submission.dto;
 
-import com.fasterxml.jackson.annotation.JsonFormat;
+import com.autota.server.domain.submission.entity.SubmissionStatus;
 
 import java.time.LocalDateTime;
 
 public record SubmitResponse(
         Long id,
         Long problemId,
-        String status,
-        @JsonFormat(pattern = "yyyy-MM-dd'T'HH:mm:ss")
+        SubmissionStatus status,
         LocalDateTime submittedAt
 ) {
 }

@@ -9,7 +9,6 @@ import com.autota.server.domain.submission.service.StudentSubmissionService;
 import com.autota.server.global.common.ApiResponse;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
-import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
@@ -21,14 +20,15 @@ import java.util.List;
 public class StudentSubmissionController {
     private final StudentSubmissionService studentSubmissionService;
 
+    //코드 제출
     @PostMapping("/problems/{problemId}/submissions")
-    @ResponseStatus(HttpStatus.ACCEPTED)
     public ApiResponse<SubmitResponse> submit(@AuthenticationPrincipal AuthUser user,
                                               @PathVariable("problemId") long problemId,
                                               @Valid @RequestBody SubmitRequest request) {
         return ApiResponse.accepted(studentSubmissionService.submit(user, problemId, request.code()));
     }
 
+    //내 제출 이력 조회
     @GetMapping("/problems/{problemId}/submissions/me")
     public ApiResponse<List<MySubmissionsResponse>> getMySubmissions(@AuthenticationPrincipal AuthUser user,
                                                                      @PathVariable("problemId") long problemId) {
@@ -36,6 +36,7 @@ public class StudentSubmissionController {
         return ApiResponse.ok(studentSubmissionService.getMySubmissions(user, problemId));
     }
 
+    //내 제출 상세 조회
     @GetMapping("/submissions/me/{submissionId}")
     public ApiResponse<MySubmissionDetailResponse> getMySubmission(@AuthenticationPrincipal AuthUser user,
                                 @PathVariable("submissionId") long submissionId) {

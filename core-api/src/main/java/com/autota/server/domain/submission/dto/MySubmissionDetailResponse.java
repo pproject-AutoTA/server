@@ -1,6 +1,7 @@
 package com.autota.server.domain.submission.dto;
 
-import com.fasterxml.jackson.annotation.JsonFormat;
+import com.autota.server.domain.submission.entity.SubmissionStatus;
+import com.autota.server.domain.submission.entity.Verdict;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
 import java.time.LocalDateTime;
@@ -10,12 +11,10 @@ import java.util.List;
 public record MySubmissionDetailResponse(
         Long id,
         Long problemId,
-        String status,
-        String verdict,            // DONE이 아니면 null
+        SubmissionStatus status,
+        Verdict verdict,           // DONE이 아니면 null
         String code,
-        @JsonFormat(pattern = "yyyy-MM-dd'T'HH:mm:ss")
         LocalDateTime submittedAt,
-        @JsonFormat(pattern = "yyyy-MM-dd'T'HH:mm:ss")
         LocalDateTime judgedAt,    // 채점 전이면 null
         Integer executionTimeMs,   // 케이스 중 최댓값, 채점 전이면 null
         Integer memoryKb,          // 케이스 중 최댓값, 채점 전이면 null
@@ -28,7 +27,7 @@ public record MySubmissionDetailResponse(
             int no,
             @JsonProperty("isPublic")
             boolean isPublic,
-            String verdict,
+            Verdict verdict,
             Integer timeMs,        // SKIPPED면 null
             String input,
             String expectedOutput,
