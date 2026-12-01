@@ -18,12 +18,15 @@ public record ProblemCreateRequest(
         String title,
 
         @NotBlank(message = "문제 설명은 필수입니다")
+        @Size(max = 10000, message = "문제 설명은 10000자 이하여야 합니다")
         String description,
 
         @NotBlank(message = "입력 형식은 필수입니다")
+        @Size(max = 2000, message = "입력 형식은 2000자 이하여야 합니다")
         String inputFormat,
 
         @NotBlank(message = "출력 형식은 필수입니다")
+        @Size(max = 2000, message = "출력 형식은 2000자 이하여야 합니다")
         String outputFormat,
 
         @NotNull(message = "시간 제한은 필수입니다")
@@ -40,6 +43,7 @@ public record ProblemCreateRequest(
         Boolean resubmitAllowed,
 
         @NotEmpty(message = "테스트케이스는 1건 이상이어야 합니다")
+        @MaxTestcaseBytes
         @Valid
         List<@NotNull(message = "테스트케이스는 null일 수 없습니다") Testcase> testcases
 ) {
