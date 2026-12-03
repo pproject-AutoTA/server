@@ -1,42 +1,62 @@
 package com.autota.server.domain.assignment.dto;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.LocalDateTime;
 import java.util.List;
 
 /** 과제·문제 목록의 과제 1건. 역할에 따라 값이 없는 필드는 빼지 않고 null로 내린다. */
 public record AssignmentResponse(
+        @Schema(example = "1")
         Long id,
+        @Schema(example = "1주차 과제")
         String title,
+        @Schema(description = "마감 시각. 한국 시간", example = "2026-12-20T23:59:00")
         LocalDateTime dueAt,
         /** 교수만 값, 학생은 null */
+        @Schema(description = "수업 참여 학생 수. 학생에게는 null", example = "32")
         Integer studentCount,
         /** 과제 안 표시 순서대로. 문제가 없으면 빈 배열 */
+        @Schema(description = "표시 순서대로. 문제가 없으면 빈 배열")
         List<Problem> problems
 ) {
     /** TODO(submission): submittedStudentCount·mySubmission은 submission 도메인이 생길 때까지 항상 null이다. */
+    @Schema(name = "AssignmentProblem", description = "과제에 속한 문제")
     public record Problem(
+            @Schema(example = "1")
             Long id,
+            @Schema(example = "두 수의 합")
             String title,
+            @Schema(description = "재제출 허용 여부", example = "true")
             boolean resubmitAllowed,
             /** 공개+비공개 합계 */
+            @Schema(description = "테스트케이스 수. 공개와 비공개 합계", example = "5")
             int testcaseCount,
             /** 교수만 값, 학생은 null */
+            @Schema(description = "제출한 학생 수. 학생에게는 null. 제출 기능 전까지 항상 null")
             Integer submittedStudentCount,
             /** 학생만 값. 제출이 없거나 교수면 null */
+            @Schema(description = "내 최근 제출. 교수이거나 제출이 없으면 null. 제출 기능 전까지 항상 null")
             MySubmission mySubmission
     ) {
     }
 
     /** TODO(submission): status·verdict는 submission 도메인에 enum이 생기면 String 대신 그 타입으로 바꾼다. */
+    @Schema(name = "MySubmission", description = "내 최근 제출")
     public record MySubmission(
+            @Schema(example = "10")
             Long submissionId,
             /** PENDING, RUNNING, DONE, FAILED */
+            @Schema(description = "PENDING, RUNNING, DONE, FAILED", example = "DONE")
             String status,
             /** 채점 전에는 null */
+            @Schema(description = "판정. 채점 전에는 null", example = "AC")
             String verdict,
             /** 채점 전에는 null */
+            @Schema(description = "통과한 케이스 수. 채점 전에는 null", example = "5")
             Integer passedCount,
+            @Schema(description = "전체 케이스 수", example = "5")
             int totalCount,
+            @Schema(example = "2026-12-10T14:30:00")
             LocalDateTime submittedAt
     ) {
     }

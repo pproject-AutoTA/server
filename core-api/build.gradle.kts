@@ -33,6 +33,12 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-amqp")
     // Spring Boot Actuator
     implementation("org.springframework.boot:spring-boot-starter-actuator")
+    // Swagger UI. 3.1.x가 Spring Boot 4.1용이다(3.2.x는 4.2용)
+    implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:3.1.1")
+    // 컨트롤러 메서드의 javadoc을 Swagger 설명으로 쓴다
+    implementation("com.github.therapi:therapi-runtime-javadoc:0.15.0")
+    annotationProcessor("com.github.therapi:therapi-runtime-javadoc-scribe:0.15.0")
+
     // JWT
     implementation("io.jsonwebtoken:jjwt-api:0.12.6")
     runtimeOnly("io.jsonwebtoken:jjwt-impl:0.12.6")

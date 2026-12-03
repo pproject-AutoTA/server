@@ -1,6 +1,7 @@
 package com.autota.server.global.common;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import io.swagger.v3.oas.annotations.media.Schema;
 import org.springframework.http.HttpStatus;
 
 /**
@@ -8,10 +9,15 @@ import org.springframework.http.HttpStatus;
  * (null 필드를 생략하지 않는다. @JsonInclude(NON_NULL) 금지)
  * HTTP 상태는 ApiResponseStatusAdvice가 httpStatus()로 맞추므로 컨트롤러에 @ResponseStatus를 붙이지 않는다.
  */
+@Schema(description = "성공 응답")
 public record ApiResponse<T>(
+        @Schema(description = "성공 여부", example = "true")
         boolean success,
+        @Schema(description = "COMMON-{HTTP 상태}", example = "COMMON-200")
         String code,
+        @Schema(example = "요청에 성공했습니다.")
         String message,
+        @Schema(description = "응답 데이터. 없으면 null")
         T data
 ) {
     public static <T> ApiResponse<T> ok(T data) {
