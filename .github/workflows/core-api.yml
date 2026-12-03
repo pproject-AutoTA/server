@@ -1,0 +1,107 @@
+# core-api 빌드, 이미지 푸시, 배포.
+#   PR            빌드·테스트, 매니페스트 렌더링
+#   develop push  빌드·테스트 → 이미지 빌드 → GHCR 푸시 → AKS 배포
+#   수동 실행     develop에서 실행하면 push와 같다. 클러스터를 다시 올린 뒤 현재 develop을 내보낼 때 쓴다.
+# core-api 테스트는 아직 저장소에 없어(.gitignore) 지금은 컴파일과 패키징만 검증한다.
+# 배포 잡은 저장소 변수 AKS_DEPLOY가 true일 때만 돈다. 클러스터가 없거나 내려 둔 동안에는 꺼 둔다(deploy/README.md).
+# paths 필터로 도는 워크플로라 브랜치 보호의 필수 체크로 걸지 않는다(git-convention §4).
+
+name: core-api
+
+on:
+  pull_request:
+    paths:
+      - core-api/**
+      - deploy/core-api/**
+      - .github/workflows/core-api.yml
+  push:
+    branches: [develop]
+    paths:
+      - core-api/**
+      - deploy/core-api/**
+      - .github/workflows/core-api.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: core-api-${{ github.ref }}
+  # PR은 새 커밋이 오면 앞의 실행을 끊는다. develop은 이미지 푸시가 중간에 끊기지 않게 둔다.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: core-api
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v6
+      # gradlew는 실행 권한 없이 커밋돼 있어 sh로 부른다.
+      - run: sh ./gradlew build
+      # 매니페스트가 깨졌으면 머지 전에 잡는다.
+      - name: 매니페스트 렌더링
+        working-directory: deploy/core-api
+        run: kubectl kustomize . > /dev/null
+
+  image:
+    # develop의 push와 수동 실행에서만 올린다. 다른 브랜치에서 수동 실행하면 빌드만 한다.
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/develop'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v7
+        with:
+          context: core-api
+          push: true
+          # 태그는 커밋 SHA 하나. 배포 단계가 이 태그를 그대로 클러스터에 적용한다.
+          tags: ghcr.io/pproject-autota/core-api:${{ github.sha }}
+          cache-from: type=gha,scope=core-api
+          cache-to: type=gha,scope=core-api,mode=max
+
+  deploy:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/develop' && vars.AKS_DEPLOY == 'true'
+    needs: image
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      # autota 네임스페이스에만 권한이 있는 배포 계정의 kubeconfig(deploy/README.md).
+      - name: kubeconfig 준비
+        env:
+          KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}
+        run: |
+          if [ -z "$KUBE_CONFIG" ]; then
+            echo "::error::저장소 Secret KUBE_CONFIG가 비어 있다. deploy/README.md 5단계를 따른다."
+            exit 1
+          fi
+          install -m 700 -d "$RUNNER_TEMP/kube"
+          printf '%s' "$KUBE_CONFIG" > "$RUNNER_TEMP/kube/config"
+          chmod 600 "$RUNNER_TEMP/kube/config"
+          echo "KUBECONFIG=$RUNNER_TEMP/kube/config" >> "$GITHUB_ENV"
+      # 방금 올린 커밋 SHA 태그로 바꿔 적용한다. 저장소의 kustomization.yaml은 바뀌지 않는다.
+      - name: 매니페스트 적용
+        working-directory: deploy/core-api
+        run: |
+          kustomize edit set image "ghcr.io/pproject-autota/core-api=ghcr.io/pproject-autota/core-api:${GITHUB_SHA}"
+          kubectl apply -k .
+      - name: 롤아웃 대기
+        run: kubectl -n autota rollout status deployment/core-api --timeout=300s

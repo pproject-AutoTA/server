@@ -1,0 +1,91 @@
+# judge-image
+
+학생 코드를 실행하는 채점 컨테이너 이미지. judge-worker가 제출 1건마다 컨테이너 하나를 띄우고, 테스트케이스는 그 안에서 모두 실행한다. 측정·판정 기준은 `docs/adr/0004-cpu-time-limit.md`와 `contracts/README.md`의 판정 규칙을 따른다.
+
+```bash
+docker build -t autota/judge-image:local judge-image
+```
+
+## 입력
+
+표준 입력으로 `JudgeRequest` JSON을 그대로 넣는다(`contracts/judge-request.schema.json`). 읽는 필드는 `code`, `cpuTimeLimitMs`, `memoryLimitMb`, `testcases`이고 나머지는 무시한다. 표준 입력은 EOF까지 읽으므로 보낸 뒤 닫아야 한다.
+
+bind mount나 파일 복사를 쓰지 않는 이유: judge-worker가 컨테이너 안에서 호스트 Docker를 쓰면 mount 경로가 호스트 기준이라 꼬이고, K8s에서도 Pod에 붙여 넣는 한 가지 방식으로 같아진다.
+
+## 출력
+
+케이스가 끝날 때마다 표준 출력에 한 줄씩 쓴다. `no` 오름차순이고, 한 줄의 모양은 `JudgeResult.cases`의 원소와 같다.
+
+```json
+{"no": 1, "verdict": "AC", "cpuTimeMs": 20, "memoryKb": 11480, "actualOutput": "YES\n"}
+```
+
+| 종료 코드 | 뜻 | judge-worker가 할 일 |
+| --- | --- | --- |
+| 0 | 전 케이스 실행 완료. 줄 수 = 케이스 수 | 제출 verdict를 집계해 `DONE` 발행 |
+| 2 | 요청 형식 오류. 표준 에러에 사유 | 재시도해도 같으므로 채점 실패 처리 |
+| 3 | 스크립트 내부 오류. 표준 에러에 traceback | 채점 실패(재시도) |
+| 그 외 (137 등) | 컨테이너가 도중에 죽음 | 받은 줄까지는 그대로 쓰고, 다음 케이스는 종료 원인대로(OOMKilled → `MLE`, 그 외 → `RE`), 나머지는 `SKIPPED` |
+
+학생 코드의 표준 에러는 내보내지 않는다. 컨테이너의 표준 에러에는 스크립트 자신의 오류만 나온다.
+
+## 판정
+
+케이스마다 위에서부터 먼저 맞는 것으로 정한다.
+
+| 순서 | verdict | 조건 |
+| --- | --- | --- |
+| 1 | `RE` | 표준 출력이 1MB를 넘음(넘는 즉시 끊는다) |
+| 2 | `TLE` | CPU 시간이 제한을 넘음, 또는 벽시계 상한(제한 × 3 + 2초)을 넘음 |
+| 3 | `MLE` | `MemoryError`로 비정상 종료, 컨테이너 메모리 증가분이 제한 + 16MB를 넘음, 최대 RSS가 제한을 넘음, 또는 커널 OOM kill 발생 |
+| 4 | `RE` | 종료 코드가 0이 아님(예외, 문법 오류, 시그널) |
+| 5 | `AC` / `WA` | 줄 끝 공백과 마지막 개행을 무시하고 기대 출력과 바이트로 비교. 떼는 공백은 ASCII 공백(스페이스, 탭, CR 등)뿐이다 |
+
+- **CPU 시간**: 실행 전후 컨테이너 cgroup `cpu.stat`(`usage_usec`)의 차이에서 `run.py` 자신이 쓴 몫(출력 읽기, 감시)을 뺀 값. 학생 코드가 띄운 프로세스가 모두 합산된다. 10ms마다 확인해 넘으면 끊으므로 TLE의 `cpuTimeMs`는 제한보다 조금 크게 나온다.
+- **메모리**: 두 겹으로 건다. 케이스 프로세스에 `RLIMIT_AS`를 제한값으로 걸고(가상 주소 공간 기준이라 RSS가 제한에 닿기 전에 `MemoryError`가 난다), 컨테이너 cgroup의 메모리 사용량(`memory.current` − 파일 캐시)도 10ms마다 본다. memfd·tmpfs 파일·공유 메모리·여러 프로세스로 나눠 쓴 메모리는 `RLIMIT_AS`와 RSS에 잡히지 않고 뒤쪽에만 잡힌다. `memoryKb`는 `wait4`의 `ru_maxrss`이고, 바닥값은 `run.py`의 RSS(약 11~14MB)다.
+- **MLE·TLE 표시의 한계**: 실패한 제출이 표준 에러 마지막 줄을 `MemoryError`로 꾸미면 RE 대신 MLE로 나온다. 실패 종류의 표시만 바뀌고 AC가 되지는 않는다.
+- **`actualOutput`**: 표준 출력 앞 1KB(바이트 기준, 글자 중간에서 자르지 않는다). NUL 문자는 U+FFFD로 바꾼다.
+
+## 띄울 때 걸어야 하는 옵션
+
+격리는 이미지가 아니라 띄우는 쪽이 건다. `tests/test_image.py`의 `run_flags`가 기준이다.
+
+```bash
+docker run --rm -i \
+  --network none --ipc none \
+  --read-only \
+  --tmpfs /work:rw,noexec,nosuid,nodev,size=64m,uid=10001,gid=10001,mode=700 \
+  --user 10001:10001 \
+  --cap-drop ALL --security-opt no-new-privileges \
+  --pids-limit 64 \
+  --memory 320m --memory-swap 320m \
+  autota/judge-image:local < request.json
+```
+
+- **`/work`**: 학생 코드의 작업 디렉터리. 케이스가 끝날 때마다 안을 모두 비운다. tmpfs라 여기 쓴 파일도 메모리 사용량에 들어간다.
+- **`--ipc none`**: `/dev/shm`을 없앤다. K8s Pod에는 `/dev/shm`이 항상 있어서, `run.py`가 케이스마다 `/dev/shm`·`/dev/mqueue`·System V IPC도 비운다. 앞 케이스의 계산 결과를 뒤 케이스로 넘기지 못하게 하는 것이다.
+- **`--memory`**: 문제의 `memoryLimitMb` + 256MB. 요청을 파싱하는 몫과, 메모리 감시가 10ms 간격이라 생기는 틈을 받아 준다. 케이스 제한은 위의 두 겹이 먼저 걸고 이쪽은 안전장치다. 그래도 넘으면 컨테이너가 OOMKilled(137)로 죽고 judge-worker가 위 표대로 처리한다.
+- **`--pids-limit`**: 프로세스 수 제한은 이것으로 한다. `RLIMIT_NPROC`는 쓰지 않는다. 같은 UID의 프로세스를 컨테이너 구분 없이 세기 때문에, 한 제출의 fork 폭탄이 같은 노드의 다른 채점까지 막는다.
+- **`--init`을 쓰지 않는다.** `run.py`가 PID 1이어야 한다. 케이스가 끝날 때 `kill(-1)`로 남은 프로세스를 모두 정리하고, PID 1이라 학생 코드의 시그널을 받지 않는다. K8s에서는 `shareProcessNamespace`를 켜지 않는다.
+- cgroup v2가 필요하다(ADR 0004).
+
+## 테스트
+
+이미지를 실제로 띄워 판정과 격리를 확인한다. Docker와 Python 3만 있으면 된다.
+
+```bash
+python -m unittest discover -s judge-image/tests -v
+```
+
+호스트에 Python이 없으면 Docker 안에서 돌린다.
+
+```bash
+docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD:/repo:ro" docker:cli \
+  sh -c "apk add -q python3 && cd /repo && python3 -B -m unittest discover -s judge-image/tests -v"
+```
+
+| 묶음 | 확인하는 것 |
+| --- | --- |
+| `VerdictTest` | AC·WA·TLE·MLE·RE, 출력 비교 규칙, 측정값, 요청 형식 오류 |
+| `AttackTest` | 공격 5종(네트워크 접속, 파일 쓰기, 프로세스 폭증, 메모리 폭주, 무한 출력)이 막히고 다음 케이스가 정상 채점되는지 |
+| `TamperTest` | 케이스 사이에 파일·프로세스·IPC가 남지 않는지, 학생 코드가 `run.py` 프로세스를 읽거나 죽이지 못하는지, RSS에 안 잡히는 메모리도 제한에 걸리는지 |
