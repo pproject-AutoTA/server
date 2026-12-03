@@ -26,3 +26,10 @@ jwt:
   # 로컬 전용 더미 키. dev/prod에서는 반드시 JWT_SECRET으로 덮어쓴다.
   secret: local-dev-only-jwt-secret-change-me-0123456789
   expires-in-seconds: 3600
+
+springdoc:
+  default-produces-media-type: application/json
+  swagger-ui:
+    tags-sorter: alpha
+    # 새로고침해도 입력한 토큰을 유지한다
+    persist-authorization: true

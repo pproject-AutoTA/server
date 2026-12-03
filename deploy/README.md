@@ -1,0 +1,144 @@
+# deploy
+
+AKS에 올리는 K8s 매니페스트. 클러스터는 `infra/terraform/`으로 먼저 만든다.
+
+| 폴더 | 내용 | 누가 적용하나 |
+| --- | --- | --- |
+| `bootstrap/` | `autota` 네임스페이스, 배포 계정(ServiceAccount·Role) | 사람이 클러스터를 만든 직후 한 번 |
+| `core-api/` | core-api Deployment·Service | GitHub Actions (`develop` push) |
+
+Secret은 저장소에 두지 않는다. 아래 명령으로 사람이 직접 만든다.
+
+## 처음 한 번 (클러스터를 만들 때마다)
+
+명령은 저장소 루트에서 실행한다. 중간에 만드는 `core-api.env`와 `deployer.kubeconfig`에는 비밀번호와 토큰이 들어간다. `.gitignore`에 넣어 뒀지만 만든 뒤 바로 지운다.
+
+### 1. 네임스페이스와 배포 계정
+
+```bash
+kubectl apply -f deploy/bootstrap/namespace.yaml
+kubectl apply -f deploy/bootstrap/deployer-rbac.yaml
+```
+
+### 2. core-api 설정 Secret
+
+이미지에는 `application.yml`(로컬 기본값)만 들어 있다. 서버 값은 Spring 표준 이름의 환경 변수로 덮어쓴다. `.env.example`의 `DB_URL` 같은 이름은 적용되지 않는다.
+
+`core-api.env`를 만들어 값을 채운다.
+
+```
+SPRING_DATASOURCE_URL=jdbc:postgresql://<Supabase 공유 풀러 호스트>:5432/postgres
+SPRING_DATASOURCE_USERNAME=<풀러 계정>
+SPRING_DATASOURCE_PASSWORD=<비밀번호>
+JWT_SECRET=<32자 이상 랜덤 문자열>
+```
+
+```bash
+kubectl -n autota create secret generic core-api-secret --from-env-file=core-api.env
+rm core-api.env
+```
+
+- DB는 Supabase **공유 풀러의 세션 모드(포트 5432)**로 붙는다. 직접 연결은 IPv6 전용이고, 트랜잭션 모드(6543)는 prepared statement를 지원하지 않는다(ADR 0005).
+- `JWT_SECRET`을 빠뜨리면 `application.yml`의 로컬용 더미 키로 뜬다. 반드시 넣는다.
+- 이 Secret이 없으면 Pod가 뜨지 않는다.
+
+### 3. 이미지 받기
+
+GHCR의 `core-api` 패키지는 지금 **비공개**다. 둘 중 하나를 해야 Pod가 이미지를 받는다. 하지 않으면 `ImagePullBackOff`로 롤아웃이 실패한다.
+
+- 패키지를 공개로 바꾼다(조직 Packages → `core-api` → Package settings). 이 경우 아래 Secret은 필요 없다.
+- 비공개로 두고, `read:packages` 권한만 있는 **classic** 개인 액세스 토큰으로 Secret을 만든다.
+
+```bash
+kubectl -n autota create secret docker-registry ghcr-pull \
+  --docker-server=ghcr.io --docker-username=<GitHub 계정> --docker-password=<토큰>
+```
+
+### 4. 손으로 한 번 적용해 확인
+
+`deploy/core-api/kustomization.yaml`의 `newTag`를 GHCR에 있는 최신 커밋 SHA로 바꾼 뒤 적용한다. Actions의 마지막 `core-api` 성공 실행이 올린 SHA를 쓴다. 이 변경은 커밋하지 않는다.
+
+```bash
+kubectl apply -k deploy/core-api
+kubectl -n autota rollout status deployment/core-api
+kubectl -n autota get service core-api   # EXTERNAL-IP가 서버 주소다
+curl http://<EXTERNAL-IP>/actuator/health
+```
+
+### 5. 계정 넣기
+
+테이블은 Hibernate가 만들지만 비어 있다. 회원가입 API가 없어(ADR 0007) 계정이 없으면 모든 API가 401이다. `sql/seed.sql`이 생기기 전까지는 bcrypt로 해시한 가짜 계정을 Supabase SQL 편집기로 직접 넣는다. 실제 학생·교수 정보는 넣지 않는다.
+
+### 6. GitHub Actions 연결
+
+배포 계정의 토큰으로 kubeconfig를 만들어 저장소 Secret에 넣는다.
+
+```bash
+SERVER=$(kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}')
+CA=$(kubectl -n autota get secret deployer-token -o jsonpath='{.data.ca\.crt}')
+TOKEN=$(kubectl -n autota get secret deployer-token -o jsonpath='{.data.token}' | base64 -d)
+
+cat > deployer.kubeconfig <<EOF
+apiVersion: v1
+kind: Config
+clusters:
+  - name: autota
+    cluster:
+      server: ${SERVER}
+      certificate-authority-data: ${CA}
+users:
+  - name: deployer
+    user:
+      token: ${TOKEN}
+contexts:
+  - name: autota
+    context:
+      cluster: autota
+      user: deployer
+      namespace: autota
+current-context: autota
+EOF
+
+gh secret set KUBE_CONFIG < deployer.kubeconfig
+rm deployer.kubeconfig
+gh variable set AKS_DEPLOY --body true
+```
+
+이후 `develop`에 머지되면 워크플로가 새 이미지를 올리고 클러스터에 적용한다.
+
+## 배포 잡 켜고 끄기
+
+배포 잡은 저장소 변수 `AKS_DEPLOY`가 `true`일 때만 돈다. 아니면 건너뛴다(실패하지 않는다).
+
+```bash
+gh variable set AKS_DEPLOY --body false   # 클러스터를 내려 둘 때
+gh variable set AKS_DEPLOY --body true    # 다시 올린 뒤
+```
+
+꺼 둔 동안 머지된 변경은 이미지만 올라가고 클러스터에는 나가지 않는다. 다시 켠 뒤 현재 `develop`을 내보내려면 워크플로를 수동으로 실행한다.
+
+```bash
+gh workflow run core-api.yml --ref develop
+```
+
+## 배포 계정 토큰 바꾸기
+
+토큰은 만료되지 않는다. 새어 나갔거나 팀원이 바뀌면 다시 만든다.
+
+```bash
+kubectl -n autota delete secret deployer-token
+kubectl apply -f deploy/bootstrap/deployer-rbac.yaml
+```
+
+그다음 위 6단계로 `KUBE_CONFIG`를 다시 넣는다.
+
+## 지금 구성의 한계
+
+- **외부 진입은 평문 HTTP다.** core-api Service가 LoadBalancer로 공인 IP를 직접 받는다. 로그인 비밀번호와 토큰이 암호화되지 않고, https로 배포된 프론트에서는 브라우저가 호출을 막는다. 로컬에서 띄운 프론트만 붙을 수 있다. `docs/architecture.md`는 Ingress를 전제로 하지만, AKS의 관리형 NGINX Ingress가 2026년 11월로 지원이 끝나 Ingress 컨트롤러를 정하지 않았다. 정해지면 Service를 ClusterIP로 바꾸고 HTTPS를 붙인다.
+- **공인 IP는 고정이 아니다.** Service나 클러스터를 다시 만들면 바뀐다.
+- **CORS는 로컬 오리진만 허용한다.** 프론트 주소가 생기면 `deployment.yaml`의 `CORS_ALLOWED_ORIGINS`에 추가한다.
+- **테이블은 Hibernate가 만든다.** `SPRING_JPA_HIBERNATE_DDL_AUTO=update`를 준다. 컬럼 삭제·타입 변경과 enum 값 추가(`role` 체크 제약)는 반영되지 않는다. `sql/schema.sql`이 들어오면 지운다.
+- **헬스 체크에서 RabbitMQ를 뺐다.** 브로커 접속 정보는 judge-worker를 배포할 때 붙인다.
+- **손으로 `kubectl apply -k`를 하면 저장소에 적힌 `newTag`로 되돌아간다.** 평소 배포는 워크플로에 맡긴다.
+- **Supabase 무료 프로젝트가 일시 정지되면** Pod가 기동에 실패한다(ADR 0005).
+- **클러스터를 다시 만들면** 위의 "처음 한 번"을 전부 다시 한다. API 서버 주소와 토큰이 바뀌어 `KUBE_CONFIG`도 다시 넣어야 한다.

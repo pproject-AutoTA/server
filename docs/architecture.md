@@ -135,7 +135,7 @@ Docker 소켓 마운트는 호스트 root 권한과 같다. 로컬 전용이고 
 | PostgreSQL | Supabase (클러스터 밖) |
 | RabbitMQ | 학교 AWS EC2 1대 (클러스터 밖, EIP로 주소 고정). `infra/ec2/docker-compose.yml`, AMQPS 5671과 관리 API 15671 모두 자체 서명 CA로 TLS. 보안 그룹은 두 포트 모두 AKS 아웃바운드 IP만 허용. 15671은 ADMIN-01이 관리 API를 읽는 용도이고, 평문 15672는 열지 않는다. 팀원의 관리 UI 접근은 SSH 터널로 한다 |
 | 컨테이너 이미지 | GHCR. 비공개면 `imagePullSecrets` 필요 |
-| 외부 진입 | Ingress → Standard Load Balancer + 공인 IP |
+| 외부 진입 | Ingress → Standard Load Balancer + 공인 IP. **Ingress 컨트롤러는 (미정)**이다. AKS 관리형 NGINX가 2026년 11월로 지원이 끝났다. 정하기 전까지 core-api Service가 LoadBalancer로 공인 IP를 직접 받고 평문 HTTP로 나간다(`deploy/README.md`) |
 
 노드 자원은 4 GiB라도 전부 쓸 수 없다. AKS(1.29+)는 메모리의 25% 또는 `20MB × maxPods + 50MB` 중 작은 값을 kubelet용으로 떼고, 100Mi를 eviction 여유로 둔다. 기본 `maxPods`는 250이라 4 GiB 노드에서는 25% 상한(약 1 GiB)에 걸린다. `maxPods`는 **30~48**로 잡는다. 48 이하라야 예약량이 줄고(30이면 약 650 MB), AKS 문서는 시스템 풀에 30 이상을 요구한다. 생성 후에는 바꿀 수 없다. 거기에 시스템 Pod가 올라가므로 앱이 쓸 수 있는 건 3 GB가 안 되고, 앱마다 힙과 자원 요청량을 명시한다. vCPU 쿼터는 2026-11-09 기준 koreacentral에서 리전 전체 6, Bsv2 패밀리 10이다(`az vm list-usage`).
 
@@ -149,17 +149,17 @@ Docker 소켓 마운트는 호스트 root 권한과 같다. 로컬 전용이고 
 | DB | compose postgres | Supabase |
 | 브로커 | compose RabbitMQ (5672) | 학교 EC2 RabbitMQ (AMQPS 5671) |
 | 네트워크 차단 | `--network none` | NetworkPolicy 기본 거부 |
-| 설정 | `application-dev.yml` + `.env` | `application-prod.yml` + K8s Secret |
+| 설정 | `application-dev.yml` + `.env` | 환경 변수(Spring 표준 이름) + K8s Secret. 이미지에는 `application.yml`만 들어간다 |
 
 ## 6. 인프라와 배포
 
 | 위치 | 내용 |
 | --- | --- |
-| `infra/` | Terraform. VNet, AKS, 노드 풀, 상태 백엔드(Azure Storage). `infra/ec2/`에는 학교 EC2의 RabbitMQ compose 파일(Terraform 밖이라 재현 기록용) |
-| `deploy/` | K8s 매니페스트. Deployment·Service, Ingress, Secret(설정값, 브로커 접속 정보, `imagePullSecrets`), judge 네임스페이스·NetworkPolicy·RBAC(judge-worker가 Job을 만들고 결과를 읽을 권한) |
+| `infra/` | `infra/terraform/`에 Terraform. VNet, AKS, 노드 풀, 상태 백엔드(Azure Storage). 채점 노드 풀은 judge-worker를 올리기 전까지 0대로 둔다. `infra/ec2/`에는 학교 EC2의 RabbitMQ compose 파일(Terraform 밖이라 재현 기록용) |
+| `deploy/` | K8s 매니페스트. Deployment·Service, 배포 계정 RBAC. Secret(설정값, 브로커 접속 정보, `imagePullSecrets`)은 저장소에 두지 않고 `deploy/README.md`의 명령으로 만든다. Ingress, judge 네임스페이스·NetworkPolicy·RBAC(judge-worker가 Job을 만들고 결과를 읽을 권한)은 아직 없다 |
 | `.github/workflows/` | 서비스별 워크플로. `paths:` 필터로 바뀐 서비스만 빌드 → GHCR 푸시 → 배포 |
 
-배포는 `develop`에서 나간다. `develop`에 push되면 바뀐 서비스의 이미지를 빌드해 GHCR에 올리고 클러스터에 적용한다. `main`은 쓰지 않는다(ADR 0013). 지금 워크플로는 GHCR 푸시까지만 하고, 클러스터 적용 단계는 AKS를 만들 때 붙인다. 클러스터는 크레딧 때문에 쓰지 않을 때 `az aks stop`으로 내린다. 멈춘 동안 Deployment 등이 관리하는 객체는 유지되고, 다시 올릴 때는 15~30분 간격을 둔다. 멈춘 클러스터에는 배포 단계가 실패하므로, 클러스터를 올린 뒤 워크플로를 다시 실행한다.
+배포는 `develop`에서 나간다. `develop`에 push되면 바뀐 서비스의 이미지를 빌드해 GHCR에 올리고 클러스터에 적용한다. `main`은 쓰지 않는다(ADR 0013). 배포 잡은 저장소 변수 `AKS_DEPLOY`가 `true`일 때만 돌고, 아니면 GHCR 푸시까지만 한다. 클러스터는 크레딧 때문에 쓰지 않을 때 `az aks stop`으로 내린다. 멈춘 동안 Deployment 등이 관리하는 객체는 유지되고, 다시 올릴 때는 15~30분 간격을 둔다. 내려 둘 때는 `AKS_DEPLOY`를 꺼 두고, 다시 올린 뒤 켜고 워크플로를 수동으로 실행해 현재 `develop`을 내보낸다(`deploy/README.md`).
 
 ## 7. 저장소 구조
 

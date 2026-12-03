@@ -94,3 +94,13 @@ CLAUDE.local.md
 *.tfvars
 !*.tfvars.example
 crash.log
+
+# Terraform 백엔드 설정 (스토리지 계정 이름이 들어간다)
+backend.hcl
+
+# Terraform plan 파일 (시크릿이 들어갈 수 있다)
+*.tfplan
+
+# deploy/README.md 절차에서 잠깐 만드는 파일 (DB 비밀번호, 클러스터 토큰)
+*.kubeconfig
+core-api.env
