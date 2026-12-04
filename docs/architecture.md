@@ -71,7 +71,7 @@ core-api/src/main/java/com/autota/server/
 
 ## 3. 큐
 
-RabbitMQ 하나를 세 서비스가 같이 쓴다. 운영 브로커는 **클러스터 밖, 학교 AWS EC2 1대**에 docker compose로 띄우고 AMQPS(5671, TLS)로 붙는다(ADR 0012). 로컬은 compose의 RabbitMQ다. 큐는 durable, 메시지는 persistent라 AKS를 내렸다 올려도 메시지가 남는다. EC2에는 EIP를 붙여 주소를 고정하고, 학교 계정에서는 도메인을 쓸 수 없어 TLS는 자체 서명 CA로 한다. 보안 그룹 인바운드 규칙은 팀이 직접 추가할 수 있다(2026-11-09 조교 확인).
+RabbitMQ 하나를 세 서비스가 같이 쓴다. 운영 브로커는 **클러스터 밖, 학교 AWS EC2 1대**에 docker compose로 띄우고 AMQPS(5671, TLS)로 붙는다(ADR 0012). 로컬은 compose의 RabbitMQ다. 큐는 durable, 메시지는 persistent라 AKS를 내렸다 올려도 메시지가 남는다. EIP는 쓰지 않고 EC2 공인 IP로 바로 붙는다. IP가 바뀌면 손으로 고친다(`infra/ec2/README.md`). 학교 계정에서는 도메인을 쓸 수 없어 TLS는 자체 서명 CA로 한다. 보안 그룹 인바운드 규칙은 팀이 직접 추가할 수 있다(2026-11-09 조교 확인).
 
 | 큐 | 보내는 쪽 | 받는 쪽 | 메시지 |
 | --- | --- | --- | --- |
@@ -133,7 +133,7 @@ Docker 소켓 마운트는 호스트 root 권한과 같다. 로컬 전용이고 
 | core-api, judge-worker, lint-worker, web, Ingress 컨트롤러 | 서비스 노드 풀 (시스템 풀, B2ls_v2 1대) |
 | 채점 Job | 채점 노드 풀 (사용자 풀, B2ls_v2 1대, taint `autota/judge=true:NoSchedule`), judge 네임스페이스 |
 | PostgreSQL | Supabase (클러스터 밖) |
-| RabbitMQ | 학교 AWS EC2 1대 (클러스터 밖, EIP로 주소 고정). `infra/ec2/docker-compose.yml`, AMQPS 5671과 관리 API 15671 모두 자체 서명 CA로 TLS. 보안 그룹은 두 포트 모두 AKS 아웃바운드 IP만 허용. 15671은 ADMIN-01이 관리 API를 읽는 용도이고, 평문 15672는 열지 않는다. 팀원의 관리 UI 접근은 SSH 터널로 한다 |
+| RabbitMQ | 학교 AWS EC2 1대 (클러스터 밖, EIP 없이 공인 IP로 접속). `infra/ec2/docker-compose.yml`, AMQPS 5671과 관리 API 15671 모두 자체 서명 CA로 TLS. 보안 그룹은 두 포트 모두 AKS 아웃바운드 IP만 허용. 15671은 ADMIN-01이 관리 API를 읽는 용도이고, 평문 15672는 열지 않는다. 팀원의 관리 UI 접근은 SSH 터널로 한다 |
 | 컨테이너 이미지 | GHCR. 비공개면 `imagePullSecrets` 필요 |
 | 외부 진입 | Ingress → Standard Load Balancer + 공인 IP. **Ingress 컨트롤러는 (미정)**이다. AKS 관리형 NGINX가 2026년 11월로 지원이 끝났다. 정하기 전까지 core-api Service가 LoadBalancer로 공인 IP를 직접 받고 평문 HTTP로 나간다(`deploy/README.md`) |
 
