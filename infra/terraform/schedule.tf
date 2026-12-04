@@ -54,11 +54,16 @@ resource "azurerm_logic_app_trigger_recurrence" "aks_power" {
   frequency    = "Day"
   interval     = 1
   time_zone    = "Korea Standard Time"
+  # 시작 시각이 없으면 저장하는 순간 한 번 실행된다. 과거 시각을 주면 스케줄만 따른다.
+  start_time = "2026-01-01T00:00:00Z"
 
   schedule {
     at_these_hours   = [each.value]
     at_these_minutes = [0]
   }
+
+  # 액션과 권한이 준비된 뒤에 트리거를 건다. 먼저 만들면 할 일 없는 워크플로가 돈다.
+  depends_on = [azurerm_logic_app_action_custom.aks_power]
 }
 
 # 이미 원하는 상태면 API가 오류를 돌려주고 그 실행만 실패로 남는다. 클러스터에는 영향이 없다.
