@@ -49,6 +49,9 @@ spec:
             # 브로커를 붙이기 전이라 헬스 체크에서 RabbitMQ를 뺀다. judge-worker를 배포할 때 지운다.
             - name: MANAGEMENT_HEALTH_RABBIT_ENABLED
               value: "false"
+            # 프록시(deploy/edge)가 넘겨주는 원래 주소를 믿는다. 없으면 Swagger가 http 주소로 호출해 브라우저에 막힌다.
+            - name: SERVER_FORWARD_HEADERS_STRATEGY
+              value: "framework"
           resources:
             requests:
               cpu: 100m

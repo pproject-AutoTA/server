@@ -38,3 +38,36 @@ variable "budget_alert_emails" {
   type        = list(string)
   default     = []
 }
+
+variable "auto_stop_enabled" {
+  description = "쓰지 않는 시간에 클러스터를 자동으로 내렸다 올릴지 여부"
+  type        = bool
+  default     = true
+}
+
+variable "auto_stop_hour" {
+  description = "매일 클러스터를 내리는 시각 (한국 시간, 0~23시 정각)"
+  type        = number
+  default     = 3
+
+  validation {
+    condition     = contains(range(24), var.auto_stop_hour)
+    error_message = "auto_stop_hour는 0~23 사이의 정수여야 합니다."
+  }
+}
+
+variable "auto_start_hour" {
+  description = "매일 클러스터를 다시 올리는 시각 (한국 시간, 0~23시 정각)"
+  type        = number
+  default     = 10
+
+  validation {
+    condition     = contains(range(24), var.auto_start_hour)
+    error_message = "auto_start_hour는 0~23 사이의 정수여야 합니다."
+  }
+
+  validation {
+    condition     = var.auto_start_hour != var.auto_stop_hour
+    error_message = "auto_start_hour와 auto_stop_hour는 달라야 합니다."
+  }
+}

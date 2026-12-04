@@ -6,6 +6,7 @@ AKS에 올리는 K8s 매니페스트. 클러스터는 `infra/terraform/`으로 �
 | --- | --- | --- |
 | `bootstrap/` | `autota` 네임스페이스, 배포 계정(ServiceAccount·Role) | 사람이 클러스터를 만든 직후 한 번 |
 | `core-api/` | core-api Deployment·Service | GitHub Actions (`develop` push) |
+| `edge/` | 외부 진입 프록시(Caddy). HTTPS 인증서를 받아 core-api로 넘긴다 | 사람이 한 번 |
 
 Secret은 저장소에 두지 않는다. 아래 명령으로 사람이 직접 만든다.
 
@@ -61,9 +62,21 @@ kubectl -n autota create secret docker-registry ghcr-pull \
 ```bash
 kubectl apply -k deploy/core-api
 kubectl -n autota rollout status deployment/core-api
-kubectl -n autota get service core-api   # EXTERNAL-IP가 서버 주소다
-curl http://<EXTERNAL-IP>/actuator/health
 ```
+
+core-api Service는 클러스터 안에서만 열린다. 밖에서는 아래 프록시를 거친다.
+
+### 4-1. 외부 진입 프록시와 HTTPS
+
+```bash
+kubectl apply -k deploy/edge
+kubectl -n autota get service caddy   # EXTERNAL-IP를 도메인의 A 레코드에 넣는다
+curl https://autota-dev.p-e.kr/actuator/health
+```
+
+- 도메인은 `deploy/edge/Caddyfile`에 적혀 있다. 바꾸면 다시 적용한다.
+- A 레코드가 이 IP를 가리키면 Caddy가 Let's Encrypt 인증서를 알아서 받고 갱신한다. 80·443이 밖에서 열려 있어야 한다.
+- 인증서는 디스크(`caddy-data`)에 남는다. 이 PVC를 지우면 다시 발급받는데, 같은 도메인은 주 5회까지만 된다.
 
 ### 5. 계정 넣기
 
@@ -134,8 +147,9 @@ kubectl apply -f deploy/bootstrap/deployer-rbac.yaml
 
 ## 지금 구성의 한계
 
-- **외부 진입은 평문 HTTP다.** core-api Service가 LoadBalancer로 공인 IP를 직접 받는다. 로그인 비밀번호와 토큰이 암호화되지 않고, https로 배포된 프론트에서는 브라우저가 호출을 막는다. 로컬에서 띄운 프론트만 붙을 수 있다. `docs/architecture.md`는 Ingress를 전제로 하지만, AKS의 관리형 NGINX Ingress가 2026년 11월로 지원이 끝나 Ingress 컨트롤러를 정하지 않았다. 정해지면 Service를 ClusterIP로 바꾸고 HTTPS를 붙인다.
-- **공인 IP는 고정이 아니다.** Service나 클러스터를 다시 만들면 바뀐다.
+- **공인 IP는 고정이 아니다.** `caddy` Service나 클러스터를 다시 만들면 바뀌고, 그때는 도메인의 A 레코드를 새 IP로 고쳐야 한다. 지금 클러스터의 Service에는 기존 IP(`loadBalancerIP`)를 손으로 고정해 뒀다. 저장소 매니페스트에는 없다.
+- **외부 진입은 Ingress가 아니라 Caddy 하나다.** `docs/architecture.md`는 Ingress를 전제로 하지만 컨트롤러를 정하지 못해, 서비스가 core-api 하나인 동안은 프록시로 대신한다. 서비스가 늘면 `Caddyfile`에 경로를 추가하거나 Ingress로 바꾼다.
+- **IP로 직접 들어오면 인증서 오류가 난다.** 도메인으로만 접속한다.
 - **CORS는 로컬 오리진만 허용한다.** 프론트 주소가 생기면 `deployment.yaml`의 `CORS_ALLOWED_ORIGINS`에 추가한다.
 - **테이블은 Hibernate가 만든다.** `SPRING_JPA_HIBERNATE_DDL_AUTO=update`를 준다. 컬럼 삭제·타입 변경과 enum 값 추가(`role` 체크 제약)는 반영되지 않는다. `sql/schema.sql`이 들어오면 지운다.
 - **헬스 체크에서 RabbitMQ를 뺐다.** 브로커 접속 정보는 judge-worker를 배포할 때 붙인다.

@@ -1,5 +1,4 @@
-# 외부 진입. Ingress 컨트롤러를 정하기 전이라 LoadBalancer로 공인 IP를 직접 받는다.
-# 평문 HTTP다. Ingress와 HTTPS를 붙이면 ClusterIP로 바꾼다(deploy/README.md).
+# 클러스터 안에서만 쓰는 주소. 외부 요청은 deploy/edge의 프록시가 HTTPS로 받아 여기로 넘긴다.
 apiVersion: v1
 kind: Service
 metadata:
@@ -8,7 +7,6 @@ metadata:
   labels:
     app: core-api
 spec:
-  type: LoadBalancer
   selector:
     app: core-api
   ports:

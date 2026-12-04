@@ -10,6 +10,7 @@ AKS 클러스터를 만든다. 구성은 `docs/architecture.md` §5, 근거는 A
 | 서비스 노드 풀 `system` | `Standard_B2ls_v2` 1대, `maxPods` 40 |
 | 채점 노드 풀 `judge` | `Standard_B2ls_v2`, taint `autota/judge=true:NoSchedule`, **기본 0대** |
 | 예산 알림 | `budget_alert_emails`를 줬을 때만 |
+| 자동 정지·시작 | Logic App 2개. 매일 03:00에 내리고 10:00에 올린다(한국 시간) |
 
 채점 노드는 judge-worker를 올릴 때 `judge_node_count = 1`로 바꾼다. 그 전에는 0대로 두어 크레딧을 아낀다.
 
@@ -81,6 +82,22 @@ kubectl get nodes
 - **내려도 비용이 0은 아니다.** 노드 요금만 멈추고 Load Balancer, 공인 IP, 디스크는 계속 과금된다.
 - 내려 둔 동안에는 저장소 변수 `AKS_DEPLOY`를 `false`로 바꿔 배포 잡을 건너뛰게 한다(`deploy/README.md`).
 
+### 자동 정지·시작
+
+크레딧을 아끼려고 매일 03:00에 클러스터를 내리고 10:00에 다시 올린다(한국 시간). Logic App `autota-aks-stop`, `autota-aks-start`가 자기 관리 ID로 AKS의 stop/start API를 부른다. 권한은 이 클러스터의 조회·시작·정지뿐이다.
+
+| 할 일 | 방법 |
+| --- | --- |
+| 시각 바꾸기 | `terraform.tfvars`에 `auto_stop_hour`, `auto_start_hour`(0~23) 후 `terraform apply` |
+| 하루만 건너뛰기 (밤샘 작업, 시연 전날) | 포털에서 Logic App `autota-aks-stop`을 Disable. 끝나면 다시 Enable |
+| 아예 끄기 | `auto_stop_enabled = false` 후 `terraform apply` |
+| 정지 시간에 급히 쓰기 | `az aks start`. 다음 03:00에 다시 내려간다 |
+
+- 03:00~10:00에는 서버가 응답하지 않는다. 이 시간에 `develop`에 머지하면 배포 잡이 실패하므로, 10:00 이후 워크플로를 수동으로 다시 실행한다(`deploy/README.md`).
+- 이 시간에는 `terraform apply`도 할 수 없다.
+- 이미 내려가 있거나 올라와 있는 상태에서 스케줄이 돌면 그 실행만 실패로 남는다. 클러스터에는 영향이 없다.
+- Azure Automation은 쓰지 못한다. 학생 구독에서 Automation 계정을 만들 수 있는 리전이 구독의 허용 리전과 겹치지 않는다.
+
 ## 다른 구독으로 옮길 때
 
 크레딧이 떨어지면 다른 팀원 구독에 다시 만든다(ADR 0010).
@@ -93,7 +110,7 @@ kubectl get nodes
 
 ## 확인하지 못한 것
 
-- 이 구성으로 `terraform apply`를 실제로 돌려 보지는 않았다. `terraform validate`만 통과했다.
+- 자동 정지는 실제로 돌아가는 것을 아직 보지 못했다. 시작 쪽만 시험 실행해 권한이 통하는 것을 확인했다. 정지했다 올린 뒤 Service의 공인 IP가 그대로인지도 확인하지 못했다.
 - **예산 알림은 믿지 않는다.** Microsoft 문서는 Azure for Students를 Cost Management 미지원 오퍼로 적고 있어, 예산이 만들어지지 않거나 만들어져도 알림이 오지 않을 수 있다. 실패하면 `budget_alert_emails`를 비운다. 예산은 매달 0으로 돌아가고 금액 단위가 구독의 청구 통화라는 점도 맞춰야 한다. 남은 크레딧은 포털(Education 허브)에서 직접 확인한다.
 - 학생 구독에는 배포 가능한 리전을 제한하는 정책이 걸려 있을 수 있다. koreacentral이 막혀 있으면 `location`을 허용된 리전으로 바꾼다.
 - 새로 만든 ID에 준 네트워크 권한이 퍼지기 전에 클러스터 생성이 시작되면 권한 오류로 실패할 수 있다. 그때는 `terraform apply`를 다시 실행한다.
