@@ -1,0 +1,88 @@
+# 운영 RabbitMQ(학교 AWS EC2). 구성은 docs/architecture.md §5, 세팅 절차는 README.md.
+#   이 디렉터리를 EC2에 올리고 .env에 계정 값을, certs/에 인증서를 둔 뒤
+#   docker compose up -d
+# 외부에는 AMQPS 5671과 관리 API 15671(TLS)만 연다. 평문 관리 UI는 EC2의 127.0.0.1에만 열고 SSH 터널로 본다.
+# 계정 값과 인증서는 저장소에 두지 않는다.
+
+name: autota-broker
+
+services:
+  rabbitmq:
+    # contracts/README.md가 4.3 이상을 전제로 한다(delivery-limit 기준, at-least-once dead letter).
+    image: rabbitmq:4.3-management
+    hostname: rabbitmq # 데이터 디렉터리 이름이 호스트명을 따라가므로 고정한다
+    restart: unless-stopped
+    ports:
+      - "5671:5671" # AMQPS
+      - "15671:15671" # 관리 API (TLS)
+      - "127.0.0.1:15672:15672" # 관리 UI (평문, SSH 터널 전용)
+    volumes:
+      - ./rabbitmq.conf:/etc/rabbitmq/conf.d/20-autota.conf:ro
+      - ./definitions.json:/etc/rabbitmq/definitions/10-topology.json:ro
+      # ca.pem, server.pem, server-key.pem. 컨테이너의 rabbitmq 사용자(uid 999)가 읽을 수 있어야 한다.
+      - ./certs:/etc/rabbitmq/certs:ro
+      - rabbitmq-data:/var/lib/rabbitmq
+    configs:
+      - source: rabbitmq-user
+        target: /etc/rabbitmq/definitions/20-user.json
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_running"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+      start_period: 30s
+
+configs:
+  # 브로커 계정 definitions. 값이 .env에서 오므로 파일로 커밋하지 않고 여기서 만든다.
+  # 값에 큰따옴표(")와 역슬래시(\)는 쓰지 않는다.
+  #   서비스 계정  core-api·judge-worker·lint-worker가 쓴다. 발행·소비만 하고 큐를 만들거나 지우지 못한다.
+  #   관리자 계정  사람이 SSH 터널로 관리 UI에 들어갈 때 쓴다.
+  #   모니터 계정  core-api가 관리 API로 큐 적재량을 읽을 때 쓴다. 메시지는 읽지 못한다.
+  rabbitmq-user:
+    content: |
+      {
+        "vhosts": [{ "name": "/" }],
+        "users": [
+          {
+            "name": "${RABBITMQ_USERNAME:?.env에 RABBITMQ_USERNAME을 넣는다}",
+            "password": "${RABBITMQ_PASSWORD:?.env에 RABBITMQ_PASSWORD를 넣는다}",
+            "tags": []
+          },
+          {
+            "name": "${RABBITMQ_ADMIN_USERNAME:?.env에 RABBITMQ_ADMIN_USERNAME을 넣는다}",
+            "password": "${RABBITMQ_ADMIN_PASSWORD:?.env에 RABBITMQ_ADMIN_PASSWORD를 넣는다}",
+            "tags": ["administrator"]
+          },
+          {
+            "name": "${RABBITMQ_MONITOR_USERNAME:?.env에 RABBITMQ_MONITOR_USERNAME을 넣는다}",
+            "password": "${RABBITMQ_MONITOR_PASSWORD:?.env에 RABBITMQ_MONITOR_PASSWORD를 넣는다}",
+            "tags": ["monitoring"]
+          }
+        ],
+        "permissions": [
+          {
+            "user": "${RABBITMQ_USERNAME}",
+            "vhost": "/",
+            "configure": "^$",
+            "write": ".*",
+            "read": ".*"
+          },
+          {
+            "user": "${RABBITMQ_ADMIN_USERNAME}",
+            "vhost": "/",
+            "configure": ".*",
+            "write": ".*",
+            "read": ".*"
+          },
+          {
+            "user": "${RABBITMQ_MONITOR_USERNAME}",
+            "vhost": "/",
+            "configure": "^$",
+            "write": "^$",
+            "read": "^$"
+          }
+        ]
+      }
+
+volumes:
+  rabbitmq-data:
