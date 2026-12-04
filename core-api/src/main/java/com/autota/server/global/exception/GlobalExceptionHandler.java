@@ -46,7 +46,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(ConstraintViolationException.class)
     public ResponseEntity<ApiErrorResponse> handleConstraintViolation(ConstraintViolationException e, HttpServletRequest request) {
         List<ApiErrorResponse.FieldError> errors = e.getConstraintViolations().stream()
-                .map(v -> new ApiErrorResponse.FieldError(v.getPropertyPath().toString(), v.getInvalidValue(), v.getMessage()))
+                .map(v -> new ApiErrorResponse.FieldError(parameterName(v.getPropertyPath().toString()), v.getInvalidValue(), v.getMessage()))
                 .toList();
         return build(ErrorCode.INVALID_INPUT, request, errors);
     }
@@ -77,6 +77,11 @@ public class GlobalExceptionHandler {
         }
         log.error("처리되지 않은 예외: {} {}", request.getMethod(), request.getRequestURI(), e);
         return build(ErrorCode.INTERNAL_ERROR, request);
+    }
+
+    /** 경로가 "메서드명.파라미터명"으로 오므로 파라미터명만 남긴다. */
+    private String parameterName(String propertyPath) {
+        return propertyPath.substring(propertyPath.lastIndexOf('.') + 1);
     }
 
     private ResponseEntity<ApiErrorResponse> build(ErrorCode code, HttpServletRequest request) {
