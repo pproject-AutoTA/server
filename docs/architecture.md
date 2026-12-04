@@ -135,7 +135,7 @@ Docker 소켓 마운트는 호스트 root 권한과 같다. 로컬 전용이고 
 | PostgreSQL | Supabase (클러스터 밖) |
 | RabbitMQ | 학교 AWS EC2 1대 (클러스터 밖, EIP로 주소 고정). `infra/ec2/docker-compose.yml`, AMQPS 5671과 관리 API 15671 모두 자체 서명 CA로 TLS. 보안 그룹은 두 포트 모두 AKS 아웃바운드 IP만 허용. 15671은 ADMIN-01이 관리 API를 읽는 용도이고, 평문 15672는 열지 않는다. 팀원의 관리 UI 접근은 SSH 터널로 한다 |
 | 컨테이너 이미지 | GHCR. 비공개면 `imagePullSecrets` 필요 |
-| 외부 진입 | Ingress → Standard Load Balancer + 공인 IP. **Ingress 컨트롤러는 (미정)**이다. AKS 관리형 NGINX가 2026년 11월로 지원이 끝났다. 정하기 전까지 core-api Service가 LoadBalancer로 공인 IP를 직접 받고 평문 HTTP로 나간다(`deploy/README.md`) |
+| 외부 진입 | Ingress → Standard Load Balancer + 공인 IP. **Ingress 컨트롤러는 (미정)**이다. AKS 관리형 NGINX가 2026년 11월로 지원이 끝났다. 정하기 전까지 `deploy/edge`의 Caddy가 공인 IP에서 HTTPS를 받아 core-api로 넘긴다(`deploy/README.md`) |
 
 노드 자원은 4 GiB라도 전부 쓸 수 없다. AKS(1.29+)는 메모리의 25% 또는 `20MB × maxPods + 50MB` 중 작은 값을 kubelet용으로 떼고, 100Mi를 eviction 여유로 둔다. 기본 `maxPods`는 250이라 4 GiB 노드에서는 25% 상한(약 1 GiB)에 걸린다. `maxPods`는 **30~48**로 잡는다. 48 이하라야 예약량이 줄고(30이면 약 650 MB), AKS 문서는 시스템 풀에 30 이상을 요구한다. 생성 후에는 바꿀 수 없다. 거기에 시스템 Pod가 올라가므로 앱이 쓸 수 있는 건 3 GB가 안 되고, 앱마다 힙과 자원 요청량을 명시한다. vCPU 쿼터는 2026-11-09 기준 koreacentral에서 리전 전체 6, Bsv2 패밀리 10이다(`az vm list-usage`).
 
