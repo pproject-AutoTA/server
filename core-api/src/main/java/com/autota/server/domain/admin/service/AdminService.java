@@ -2,11 +2,19 @@ package com.autota.server.domain.admin.service;
 
 import com.autota.server.domain.admin.dto.JudgeFailuresResponse;
 import com.autota.server.domain.admin.dto.StatusResponse;
+import com.autota.server.domain.submission.dto.JudgeFailureInfo;
+import com.autota.server.domain.submission.service.SubmissionQueryService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.amqp.core.AmqpAdmin;
 import org.springframework.amqp.core.QueueInformation;
+import org.springframework.data.domain.Page;
 import org.springframework.stereotype.Service;
 
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.stream.Stream;
 
@@ -16,12 +24,18 @@ public class AdminService {
     private static final String JUDGE_QUEUE = "judge.queue";
     private static final String LINT_QUEUE = "lint.queue";
     private static final String RESULT_QUEUE = "result.queue";
+    private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
 
     private final AmqpAdmin amqpAdmin;
+    private final SubmissionQueryService submissionQueryService;
 
     public JudgeFailuresResponse getJudgeFailures(int page, int size) {
-        // TODO(submission): submission 도메인이 머지되면 그 서비스에서 judge_failures를 failed_at 최신순으로 읽어 채운다.
-        return new JudgeFailuresResponse(List.of(), page, size, 0);
+        Page<JudgeFailureInfo> failures = submissionQueryService.getJudgeFailures(page, size);
+        List<JudgeFailuresResponse.Item> items = failures.getContent().stream()
+                .map(f -> new JudgeFailuresResponse.Item(f.submissionId(), f.problemId(),
+                        LocalDateTime.ofInstant(f.failedAt(), SEOUL), f.reason(), f.retryCount()))
+                .toList();
+        return new JudgeFailuresResponse(items, page, size, failures.getTotalElements());
     }
 
     public StatusResponse getStatus() {
@@ -35,9 +49,10 @@ public class AdminService {
                 .toList();
         StatusResponse.Workers workers = new StatusResponse.Workers(consumers(judge), consumers(lint));
 
-        // TODO(submission): submission 도메인이 머지되면 그 서비스에서 오늘 judged_at 건수와
-        //  최근 1시간 judged_at - submitted_at 평균을 읽어 채운다.
-        return new StatusResponse(queues, workers, 0, null);
+        // "오늘"은 한국 시간 자정부터다.
+        int todayJudged = submissionQueryService.countJudgedSince(LocalDate.now(SEOUL).atStartOfDay(SEOUL).toInstant());
+        Integer avgJudgeTimeMs = submissionQueryService.averageJudgeTimeMsSince(Instant.now().minus(1, ChronoUnit.HOURS));
+        return new StatusResponse(queues, workers, todayJudged, avgJudgeTimeMs);
     }
 
     private StatusResponse.Queue toQueue(String name, QueueInformation info) {
