@@ -12,6 +12,7 @@ public record ProfessorCourseRequest(
         String name,
 
         @NotBlank(message = "학기는 필수입니다")
+        @Pattern(regexp = "^\\d{4}-[12]$", message = "학기는 YYYY-N 형식이어야 합니다(N은 1 또는 2)")
         @Pattern(regexp = "^\\d{4}-\\d$", message = "학기는 YYYY-N 형식이어야 합니다")
         @Schema(description = "학기. YYYY-N 형식", example = "2026-2")
         String semester

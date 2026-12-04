@@ -21,13 +21,16 @@ public record ProblemCreateRequest(
 
         @NotBlank(message = "문제 설명은 필수입니다")
         @Schema(description = "문제 설명", example = "정수 두 개를 입력받아 합을 출력한다.")
+        @Size(max = 10000, message = "문제 설명은 10000자 이하여야 합니다")
         String description,
 
         @NotBlank(message = "입력 형식은 필수입니다")
+        @Size(max = 2000, message = "입력 형식은 2000자 이하여야 합니다")
         @Schema(description = "입력 형식", example = "첫 줄에 정수 a, b가 공백으로 구분되어 주어진다.")
         String inputFormat,
 
         @NotBlank(message = "출력 형식은 필수입니다")
+        @Size(max = 2000, message = "출력 형식은 2000자 이하여야 합니다")
         @Schema(description = "출력 형식", example = "a + b를 출력한다.")
         String outputFormat,
 
@@ -48,6 +51,7 @@ public record ProblemCreateRequest(
         Boolean resubmitAllowed,
 
         @NotEmpty(message = "테스트케이스는 1건 이상이어야 합니다")
+        @MaxTestcaseBytes
         @Valid
         @Schema(description = "테스트케이스. 1건 이상")
         List<@NotNull(message = "테스트케이스는 null일 수 없습니다") Testcase> testcases
