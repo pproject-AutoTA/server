@@ -38,3 +38,21 @@ variable "budget_alert_emails" {
   type        = list(string)
   default     = []
 }
+
+variable "auto_stop_enabled" {
+  description = "쓰지 않는 시간에 클러스터를 자동으로 내렸다 올릴지 여부"
+  type        = bool
+  default     = true
+}
+
+variable "auto_stop_hour" {
+  description = "매일 클러스터를 내리는 시각 (한국 시간, 0~23시 정각)"
+  type        = number
+  default     = 3
+}
+
+variable "auto_start_hour" {
+  description = "매일 클러스터를 다시 올리는 시각 (한국 시간, 0~23시 정각)"
+  type        = number
+  default     = 10
+}

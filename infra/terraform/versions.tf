@@ -23,5 +23,6 @@ provider "azurerm" {
   resource_providers_to_register = [
     "Microsoft.ContainerService",
     "Microsoft.Consumption",
+    "Microsoft.Logic",
   ]
 }
