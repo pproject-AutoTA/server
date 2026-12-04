@@ -1,5 +1,8 @@
 package com.autota.server.domain.assignment.dto;
 
+import com.autota.server.domain.submission.entity.SubmissionStatus;
+import com.autota.server.domain.submission.entity.Verdict;
+
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -40,17 +43,18 @@ public record AssignmentResponse(
     ) {
     }
 
+    /** 내 성적 대상 제출(마지막 제출). */
     /** TODO(submission): status·verdict는 submission 도메인에 enum이 생기면 String 대신 그 타입으로 바꾼다. */
     @Schema(name = "MySubmission", description = "내 최근 제출")
     public record MySubmission(
             @Schema(example = "10")
             Long submissionId,
-            /** PENDING, RUNNING, DONE, FAILED */
             @Schema(description = "PENDING, RUNNING, DONE, FAILED", example = "DONE")
-            String status,
+            SubmissionStatus status,
+            /** PENDING, RUNNING, DONE, FAILED */
             /** 채점 전에는 null */
             @Schema(description = "판정. 채점 전에는 null", example = "AC")
-            String verdict,
+            Verdict verdict,
             /** 채점 전에는 null */
             @Schema(description = "통과한 케이스 수. 채점 전에는 null", example = "5")
             Integer passedCount,
