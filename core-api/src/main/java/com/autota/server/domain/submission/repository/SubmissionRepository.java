@@ -3,6 +3,7 @@ package com.autota.server.domain.submission.repository;
 import com.autota.server.domain.submission.dto.LatestSubmission;
 import com.autota.server.domain.submission.dto.SubmissionSummary;
 import com.autota.server.domain.submission.entity.Submission;
+import com.autota.server.domain.submission.entity.SubmissionStatus;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -52,4 +53,13 @@ public interface SubmissionRepository extends JpaRepository<Submission, Long> {
             + "where m.studentId = :studentId and m.problemId in :problemIds group by m.problemId)")
     List<LatestSubmission> findLatestByProblemIds(@Param("studentId") Long studentId,
                                                   @Param("problemIds") Collection<Long> problemIds);
+
+    /** since 이후에 그 상태로 끝난 제출 수. */
+    long countByStatusAndJudgedAtGreaterThanEqual(SubmissionStatus status, Instant since);
+
+    /** since 이후에 채점이 끝난(DONE) 제출의 [제출 시각, 채점 완료 시각]. */
+    @Query("select s.submittedAt, s.judgedAt from Submission s "
+            + "where s.status = com.autota.server.domain.submission.entity.SubmissionStatus.DONE "
+            + "and s.judgedAt >= :since")
+    List<Object[]> findJudgeTimesSince(@Param("since") Instant since);
 }
