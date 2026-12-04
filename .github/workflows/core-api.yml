@@ -13,12 +13,14 @@ on:
     paths:
       - core-api/**
       - deploy/core-api/**
+      - deploy/edge/**
       - .github/workflows/core-api.yml
   push:
     branches: [develop]
     paths:
       - core-api/**
       - deploy/core-api/**
+      - deploy/edge/**
       - .github/workflows/core-api.yml
   workflow_dispatch:
 
@@ -48,8 +50,10 @@ jobs:
       - run: sh ./gradlew build
       # 매니페스트가 깨졌으면 머지 전에 잡는다.
       - name: 매니페스트 렌더링
-        working-directory: deploy/core-api
-        run: kubectl kustomize . > /dev/null
+        working-directory: deploy
+        run: |
+          kubectl kustomize core-api > /dev/null
+          kubectl kustomize edge > /dev/null
 
   image:
     # develop의 push와 수동 실행에서만 올린다. 다른 브랜치에서 수동 실행하면 빌드만 한다.
