@@ -4,9 +4,12 @@ import com.autota.server.domain.submission.dto.LatestSubmission;
 import com.autota.server.domain.submission.dto.SubmissionSummary;
 import com.autota.server.domain.submission.entity.Submission;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -15,6 +18,17 @@ public interface SubmissionRepository extends JpaRepository<Submission, Long> {
 
     /** 한 학생이 한 문제에 낸 마지막 제출. 재제출 금지 판정에 쓴다. */
     Optional<Submission> findFirstByProblemIdAndStudentIdOrderBySubmittedAtDescIdDesc(Long problemId, Long studentId);
+
+    /** cutoff 전에 내고 아직 PENDING인 제출을 FAILED로 돌린다. 바꾼 행 수를 돌려준다. */
+    @Transactional
+    @Modifying
+    @Query("update Submission s "
+            + "set s.status = com.autota.server.domain.submission.entity.SubmissionStatus.FAILED, s.judgedAt = :now "
+            + "where s.problemId = :problemId and s.studentId = :studentId "
+            + "and s.status = com.autota.server.domain.submission.entity.SubmissionStatus.PENDING "
+            + "and s.submittedAt < :cutoff")
+    int failStalePending(@Param("problemId") Long problemId, @Param("studentId") Long studentId,
+                         @Param("cutoff") Instant cutoff, @Param("now") Instant now);
 
     /** 한 학생이 한 문제에 낸 제출 이력. 최신순이라 첫 행이 성적 대상(마지막 제출)이다. */
     @Query("select new com.autota.server.domain.submission.dto.SubmissionSummary("

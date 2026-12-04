@@ -69,4 +69,10 @@ public class Submission {
     public static Submission create(Long problemId, Long studentId, String code) {
         return new Submission(problemId, studentId, code, Instant.now());
     }
+
+    /** 채점 시스템 실패. 재제출 금지 문제라도 다시 낼 수 있게 된다. */
+    public void markFailed() {
+        this.status = SubmissionStatus.FAILED;
+        this.judgedAt = Instant.now();
+    }
 }

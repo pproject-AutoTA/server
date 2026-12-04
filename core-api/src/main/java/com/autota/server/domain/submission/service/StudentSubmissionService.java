@@ -24,6 +24,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
@@ -37,6 +38,8 @@ import java.util.stream.Collectors;
 public class StudentSubmissionService {
     private static final int MAX_CODE_BYTES = 65536;
     private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
+    /** 이보다 오래 PENDING이면 채점 요청이 큐에 들어가지 못한 것으로 본다. */
+    private static final Duration STALE_PENDING = Duration.ofMinutes(30);
 
     private final SubmissionRepository submissionRepository;
     private final SubmissionCaseResultRepository caseResultRepository;
@@ -137,6 +140,11 @@ public class StudentSubmissionService {
             throw new BusinessException(ErrorCode.DEADLINE_PASSED);
         }
 
+        // 발행 실패를 FAILED로 돌리지 못한 채(DB 장애, 프로세스 종료) PENDING에 남은 제출을 여기서 푼다.
+        // shortcut: 큐가 30분 넘게 밀리면 채점 중인 제출도 FAILED가 된다, 그만큼 밀리기 시작하면 재발행 배치로 바꾼다
+        Instant submittedAt = submission.getSubmittedAt();
+        submissionRepository.failStalePending(problemId, user.id(), submittedAt.minus(STALE_PENDING), submittedAt);
+
         // 직전 제출이 FAILED(채점 시스템 실패)면 재제출 금지 문제라도 받는다.
         // shortcut: 동시에 두 번 누르면 둘 다 통과할 수 있다, 실제로 생기면 DB 제약이나 잠금으로 막는다
         if (!problem.allowResubmit()) {
@@ -149,12 +157,18 @@ public class StudentSubmissionService {
 
         submissionRepository.save(submission);
 
-        // shortcut: 발행이 실패하면 제출이 PENDING에 남는다, 실제로 생기면 outbox나 재발행 배치로 바꾼다
-        judgePublisher.publish(new JudgeRequest(submission.getId(), problemId, JudgeRequest.LANGUAGE, code,
-                problem.cpuTimeLimitMs(), problem.memoryLimitMb(),
-                problem.testcases().stream()
-                        .map(t -> new JudgeRequest.Testcase(t.no(), t.input(), t.expectedOutput())).toList(),
-                Instant.now()));
+        try {
+            judgePublisher.publish(new JudgeRequest(submission.getId(), problemId, JudgeRequest.LANGUAGE, code,
+                    problem.cpuTimeLimitMs(), problem.memoryLimitMb(),
+                    problem.testcases().stream()
+                            .map(t -> new JudgeRequest.Testcase(t.no(), t.input(), t.expectedOutput())).toList(),
+                    Instant.now()));
+        } catch (RuntimeException e) {
+            // PENDING으로 두면 재제출 금지 문제에서 학생이 막힌다. 이 저장마저 실패하면 다음 제출 때 failStalePending이 푼다.
+            submission.markFailed();
+            submissionRepository.save(submission);
+            throw e;
+        }
 
         return new SubmitResponse(
                 submission.getId(),

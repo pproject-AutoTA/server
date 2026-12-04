@@ -15,6 +15,9 @@ spring:
     port: 5672
     username: guest
     password: guest
+    # 채점 요청이 큐에 들어갔는지 확인받는다(JudgePublisher). 큐가 없어 버려지는 경우도 돌려받는다.
+    publisher-confirm-type: correlated
+    publisher-returns: true
   jpa:
     open-in-view: false # API 서버라 요청이 끝날 때까지 DB 연결을 잡고 있지 않는다
 
