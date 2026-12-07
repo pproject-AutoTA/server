@@ -6,6 +6,7 @@ import org.springframework.amqp.AmqpException;
 import org.springframework.amqp.core.Message;
 import org.springframework.amqp.core.MessageDeliveryMode;
 import org.springframework.amqp.core.MessageProperties;
+import org.springframework.amqp.rabbit.connection.CorrelationData;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -13,9 +14,12 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.time.Duration;
 import java.util.UUID;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 /**
- * result.queue로 보낸다. 브로커가 받았다고 확인한 뒤에 돌아온다.
+ * result.queue로 보낸다. 브로커가 큐에 넣었다고 확인한 뒤에 돌아온다. 거절, 큐 없음, 시간 초과는 예외로 올린다.
  * 호출한 쪽은 이 메서드가 끝난 뒤에 원래 메시지를 ack한다(contracts/README.md 소비자 공통).
  */
 @Component
@@ -53,13 +57,25 @@ public class ResultPublisher {
         properties.setMessageId(UUID.randomUUID().toString());
         Message message = new Message(objectMapper.writeValueAsBytes(payload), properties);
 
-        // publisher-confirm-type=simple이어야 한다(application.yml).
-        Boolean confirmed = rabbitTemplate.invoke(operations -> {
-            operations.send("", RESULT_QUEUE, message);
-            return operations.waitForConfirms(confirmTimeoutMs);
-        });
-        if (!Boolean.TRUE.equals(confirmed)) {
-            throw new AmqpException("브로커가 " + type + " 발행을 확인하지 않았다");
+        // application.yml의 publisher-confirm-type=correlated, publisher-returns=true가 켜져 있어야 한다.
+        CorrelationData correlation = new CorrelationData(properties.getMessageId());
+        rabbitTemplate.send("", RESULT_QUEUE, message, correlation);
+
+        CorrelationData.Confirm confirm;
+        try {
+            confirm = correlation.getFuture().get(confirmTimeoutMs, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new AmqpException(type + " 발행 확인을 기다리다 중단됐다", e);
+        } catch (ExecutionException | TimeoutException e) {
+            throw new AmqpException("브로커가 " + type + " 발행을 확인하지 않았다", e);
+        }
+        if (!confirm.ack()) {
+            throw new AmqpException("브로커가 " + type + " 발행을 거절했다: " + confirm.reason());
+        }
+        // 큐가 없으면 브로커는 받았다고 답하고 메시지를 돌려보낸다. 확인만 보면 결과가 사라진다.
+        if (correlation.getReturned() != null) {
+            throw new AmqpException(RESULT_QUEUE + "로 보낼 수 없다: " + correlation.getReturned().getReplyText());
         }
     }
 }

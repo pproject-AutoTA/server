@@ -11,8 +11,9 @@ spring:
     port: 5672
     username: guest
     password: guest
-    # 결과를 보낸 뒤 브로커 확인을 기다렸다가 원래 메시지를 ack한다(ResultPublisher).
-    publisher-confirm-type: simple
+    # 결과가 큐에 들어갔는지 확인받은 뒤 원래 메시지를 ack한다(ResultPublisher). 큐가 없어 버려지는 경우도 돌려받는다.
+    publisher-confirm-type: correlated
+    publisher-returns: true
     listener:
       simple:
         acknowledge-mode: manual
