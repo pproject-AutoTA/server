@@ -1,0 +1,37 @@
+# 로컬 개발 기본값. 프로필 없이 실행하면 이 값으로 뜬다.
+# 서버 값은 환경 변수(Spring 표준 이름)로 덮어쓴다: SPRING_RABBITMQ_HOST, JUDGE_IMAGE 등.
+spring:
+  application:
+    name: judge-worker
+  main:
+    # HTTP로 받는 것이 없다. 큐만 본다.
+    web-application-type: none
+  rabbitmq:
+    host: localhost
+    port: 5672
+    username: guest
+    password: guest
+    # 결과가 큐에 들어갔는지 확인받은 뒤 원래 메시지를 ack한다(ResultPublisher). 큐가 없어 버려지는 경우도 돌려받는다.
+    publisher-confirm-type: correlated
+    publisher-returns: true
+    listener:
+      simple:
+        acknowledge-mode: manual
+        # 채점은 한 번에 하나. 처리량은 워커 수로 늘린다(contracts/README.md).
+        prefetch: 1
+        concurrency: 1
+        max-concurrency: 1
+
+judge:
+  # docker: 호스트 Docker로 띄운다(로컬). 운영용 kubernetes는 아직 없다.
+  runner: docker
+  # 채점 이미지. 로컬에서는 미리 빌드해 둔다(judge-image/README.md).
+  image: autota/judge-image:local
+  # 결과 메시지에 싣는 워커 식별자. 컨테이너에서는 HOSTNAME이 컨테이너 ID(K8s에서는 Pod 이름)다.
+  worker-id: ${HOSTNAME:judge-worker}
+  # DockerRunner가 부르는 docker 실행 파일.
+  docker-command: docker
+  # 컨테이너를 띄우고 요청을 넘기는 데 주는 여유. 케이스 실행 상한에 더한다.
+  run-margin: 30s
+  # 결과 발행 뒤 브로커 확인을 기다리는 시간.
+  confirm-timeout: 5s
