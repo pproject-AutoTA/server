@@ -1,0 +1,65 @@
+package com.autota.judge.publisher;
+
+import com.autota.judge.message.JudgeResult;
+import com.autota.judge.message.JudgeStarted;
+import org.springframework.amqp.AmqpException;
+import org.springframework.amqp.core.Message;
+import org.springframework.amqp.core.MessageDeliveryMode;
+import org.springframework.amqp.core.MessageProperties;
+import org.springframework.amqp.rabbit.core.RabbitTemplate;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Component;
+import tools.jackson.databind.ObjectMapper;
+
+import java.time.Duration;
+import java.util.UUID;
+
+/**
+ * result.queue로 보낸다. 브로커가 받았다고 확인한 뒤에 돌아온다.
+ * 호출한 쪽은 이 메서드가 끝난 뒤에 원래 메시지를 ack한다(contracts/README.md 소비자 공통).
+ */
+@Component
+public class ResultPublisher {
+
+    /** 기본 exchange에 라우팅 키 = 큐 이름으로 보낸다. 큐는 definitions로 만들어져 있다. */
+    static final String RESULT_QUEUE = "result.queue";
+
+    private final RabbitTemplate rabbitTemplate;
+    private final ObjectMapper objectMapper;
+    private final long confirmTimeoutMs;
+
+    public ResultPublisher(RabbitTemplate rabbitTemplate, ObjectMapper objectMapper,
+                           @Value("${judge.confirm-timeout}") Duration confirmTimeout) {
+        this.rabbitTemplate = rabbitTemplate;
+        this.objectMapper = objectMapper;
+        this.confirmTimeoutMs = confirmTimeout.toMillis();
+    }
+
+    public void started(JudgeStarted started) {
+        send(JudgeStarted.TYPE, started);
+    }
+
+    public void result(JudgeResult result) {
+        send(JudgeResult.TYPE, result);
+    }
+
+    private void send(String type, Object payload) {
+        MessageProperties properties = new MessageProperties();
+        properties.setContentType(MessageProperties.CONTENT_TYPE_JSON);
+        properties.setContentEncoding("UTF-8");
+        properties.setDeliveryMode(MessageDeliveryMode.PERSISTENT);
+        // result.queue에는 세 종류가 섞여 가므로 받는 쪽이 type으로 구분한다.
+        properties.setType(type);
+        properties.setMessageId(UUID.randomUUID().toString());
+        Message message = new Message(objectMapper.writeValueAsBytes(payload), properties);
+
+        // publisher-confirm-type=simple이어야 한다(application.yml).
+        Boolean confirmed = rabbitTemplate.invoke(operations -> {
+            operations.send("", RESULT_QUEUE, message);
+            return operations.waitForConfirms(confirmTimeoutMs);
+        });
+        if (!Boolean.TRUE.equals(confirmed)) {
+            throw new AmqpException("브로커가 " + type + " 발행을 확인하지 않았다");
+        }
+    }
+}
