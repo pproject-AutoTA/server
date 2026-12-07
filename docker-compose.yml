@@ -2,7 +2,7 @@
 #   .env.example을 .env로 복사해 계정 값을 채운 뒤
 #   docker compose up -d
 # 계정 값은 저장소에 두지 않고 .env에서만 읽는다. 포트는 127.0.0.1에만 연다.
-# core-api·judge-worker 서비스는 각 서비스 이슈에서 추가한다.
+# judge-worker까지 띄우려면 `docker compose up -d --build`. core-api 서비스는 해당 이슈에서 추가한다.
 
 name: autota
 
@@ -48,6 +48,32 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+
+  judge-image:
+    # 채점 이미지를 빌드만 한다. 이 컨테이너는 바로 끝나고, 채점 컨테이너는 judge-worker가 제출마다 띄운다.
+    build: ./judge-image
+    image: autota/judge-image:local
+    entrypoint: ["python3", "-c", ""]
+    restart: "no"
+
+  judge-worker:
+    build: ./judge-worker
+    environment:
+      SPRING_RABBITMQ_HOST: rabbitmq
+      SPRING_RABBITMQ_PORT: 5672
+      SPRING_RABBITMQ_USERNAME: ${RABBITMQ_USERNAME}
+      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD}
+      JUDGE_IMAGE: autota/judge-image:local
+    # 호스트 Docker로 채점 컨테이너를 띄운다. 소켓 권한 때문에 로컬에서만 root로 돈다.
+    user: root
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      judge-image:
+        condition: service_completed_successfully
+    restart: unless-stopped
 
 configs:
   # 브로커 계정 definitions. 값이 .env에서 오므로 파일로 커밋하지 않고 여기서 만든다.
