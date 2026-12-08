@@ -30,10 +30,14 @@ spec:
           ports:
             - name: http
               containerPort: 8080
-          # DB 주소·계정과 JWT 키. 사람이 직접 만든다(deploy/README.md).
+          # 사람이 직접 만든다(deploy/README.md).
           envFrom:
+            # DB 주소·계정과 JWT 키.
             - secretRef:
                 name: core-api-secret
+            # 브로커 계정. judge-worker·lint-worker도 같은 Secret을 쓴다.
+            - secretRef:
+                name: broker-secret
           env:
             # 브라우저에서 API를 부를 프론트 오리진(쉼표로 구분).
             - name: CORS_ALLOWED_ORIGINS
@@ -46,9 +50,18 @@ spec:
             # 컬럼 삭제·타입 변경은 반영하지 못한다. schema.sql이 들어오면 지운다.
             - name: SPRING_JPA_HIBERNATE_DDL_AUTO
               value: "update"
-            # 브로커를 붙이기 전이라 헬스 체크에서 RabbitMQ를 뺀다. judge-worker를 배포할 때 지운다.
-            - name: MANAGEMENT_HEALTH_RABBIT_ENABLED
-              value: "false"
+            # 운영 RabbitMQ(학교 EC2의 탄력 IP, infra/ec2/README.md). AMQPS만 받는다.
+            - name: SPRING_RABBITMQ_HOST
+              value: "54.180.222.74"
+            - name: SPRING_RABBITMQ_PORT
+              value: "5671"
+            # 자체 서명 CA라 broker-ca의 ca.pem으로 서버 인증서를 검증한다.
+            - name: SPRING_RABBITMQ_SSL_ENABLED
+              value: "true"
+            - name: SPRING_RABBITMQ_SSL_BUNDLE
+              value: "broker"
+            - name: SPRING_SSL_BUNDLE_PEM_BROKER_TRUSTSTORE_CERTIFICATE
+              value: "file:/etc/autota/broker/ca.pem"
             # 프록시(deploy/edge)가 넘겨주는 원래 주소를 믿는다. 없으면 Swagger가 http 주소로 호출해 브라우저에 막힌다.
             - name: SERVER_FORWARD_HEADERS_STRATEGY
               value: "framework"
@@ -88,6 +101,13 @@ spec:
             # 루트 파일시스템이 읽기 전용이라 Tomcat 임시 폴더를 따로 준다.
             - name: tmp
               mountPath: /tmp
+            - name: broker-ca
+              mountPath: /etc/autota/broker
+              readOnly: true
       volumes:
         - name: tmp
           emptyDir: {}
+        # 브로커 CA 인증서(ca.pem). 비밀은 아니지만 저장소에 두지 않고 사람이 만든다(deploy/README.md).
+        - name: broker-ca
+          secret:
+            secretName: broker-ca
