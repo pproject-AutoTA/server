@@ -5,7 +5,9 @@ AKS에 올리는 K8s 매니페스트. 클러스터는 `infra/terraform/`으로 �
 | 폴더 | 내용 | 누가 적용하나 |
 | --- | --- | --- |
 | `bootstrap/` | `autota` 네임스페이스, 배포 계정(ServiceAccount·Role) | 사람이 클러스터를 만든 직후 한 번 |
+| `bootstrap/judge.yaml` | 채점 Job이 뜨는 `judge` 네임스페이스, NetworkPolicy, judge-worker 계정과 권한 | 사람이 한 번 |
 | `core-api/` | core-api Deployment·Service | GitHub Actions (`develop` push) |
+| `judge-worker/` | judge-worker Deployment | GitHub Actions (`develop` push) |
 | `edge/` | 외부 진입 프록시(Caddy). HTTPS 인증서를 받아 core-api로 넘긴다 | 사람이 한 번 |
 
 Secret은 저장소에 두지 않는다. 아래 명령으로 사람이 직접 만든다.
@@ -100,6 +102,44 @@ curl https://autota-dev.p-e.kr/actuator/health
 - 도메인은 `deploy/edge/Caddyfile`에 적혀 있다. 바꾸면 다시 적용한다.
 - A 레코드가 이 IP를 가리키면 Caddy가 Let's Encrypt 인증서를 알아서 받고 갱신한다. 80·443이 밖에서 열려 있어야 한다.
 - 인증서는 디스크(`caddy-data`)에 남는다. 이 PVC를 지우면 다시 발급받는데, 같은 도메인은 주 5회까지만 된다.
+
+### 4-2. 채점 (judge-worker)
+
+judge-worker는 `autota` 네임스페이스에 뜨고, 제출마다 `judge` 네임스페이스의 채점 노드 풀에 Job을 띄운다.
+
+채점 노드 풀을 1대로 올린다. `infra/terraform/terraform.tfvars`의 `judge_node_count`를 1로 바꾸고 적용한다.
+
+```bash
+terraform -chdir=infra/terraform apply
+```
+
+네임스페이스와 권한을 만든다.
+
+```bash
+kubectl apply -f deploy/bootstrap/judge.yaml
+```
+
+채점 이미지(`judge-image`)가 GHCR에서 비공개면 `judge` 네임스페이스에도 `ghcr-pull`이 있어야 한다. 3번과 같은 명령을 네임스페이스만 바꿔 실행한다.
+
+```bash
+kubectl -n judge create secret docker-registry ghcr-pull \
+  --docker-server=ghcr.io --docker-username=<GitHub 계정> --docker-password=<토큰>
+```
+
+그다음부터는 워크플로가 배포한다. 손으로 적용할 때는 `deploy/judge-worker`의 `JUDGE_IMAGE_TAG` 두 군데(`kustomization.yaml`, `deployment.yaml`)를 GHCR에 있는 커밋 SHA로 바꾼 뒤 `kubectl apply -k deploy/judge-worker`를 한다. 이 변경은 커밋하지 않는다.
+
+확인한다.
+
+```bash
+kubectl -n autota rollout status deployment/judge-worker
+kubectl -n autota logs deployment/judge-worker --tail=20
+# 제출을 하나 넣으면 judge에 Job이 떴다가 사라진다
+kubectl -n judge get jobs,pods --watch
+```
+
+- NetworkPolicy는 정책 엔진이 있어야 동작한다. 이 클러스터는 Cilium을 켜 뒀다(`infra/terraform/main.tf`).
+- 채점 노드가 0대면 Job이 뜨지 못하고, 제출은 `SCHEDULE_TIMEOUT`으로 4번 시도한 뒤 `FAILED`가 된다.
+- 브로커 Secret(`broker-secret`, `broker-ca`)은 core-api와 같이 쓴다(2-1).
 
 ### 5. 계정 넣기
 

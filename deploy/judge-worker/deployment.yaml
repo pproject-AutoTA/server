@@ -1,0 +1,118 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: judge-worker
+  namespace: autota
+  labels:
+    app: judge-worker
+spec:
+  # 워커 하나가 한 번에 한 건을 채점한다. 처리량은 이 수와 채점 노드 수로 늘린다(contracts/README.md).
+  replicas: 1
+  # 옛 워커를 먼저 내리고 새 워커를 띄운다. 둘이 같이 뜨면 채점 Job도 둘이 되는데, 채점 노드에는 하나만 들어간다.
+  # 내려가는 워커가 채점하던 메시지는 큐로 돌아가 새 워커가 다시 채점한다.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: judge-worker
+  template:
+    metadata:
+      labels:
+        app: judge-worker
+    spec:
+      # judge 네임스페이스에 Job을 띄울 권한이 있는 계정(deploy/bootstrap/judge.yaml).
+      serviceAccountName: judge-worker
+      # GHCR 패키지가 비공개일 때 쓴다(deploy/README.md).
+      imagePullSecrets:
+        - name: ghcr-pull
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: judge-worker
+          # 태그는 kustomization.yaml의 images에서 정한다.
+          image: ghcr.io/pproject-autota/judge-worker
+          ports:
+            - name: health
+              containerPort: 8081
+          # 브로커 계정. core-api와 같은 Secret을 쓴다(deploy/README.md).
+          envFrom:
+            - secretRef:
+                name: broker-secret
+          env:
+            # 운영 RabbitMQ(학교 EC2의 탄력 IP, infra/ec2/README.md). AMQPS만 받는다.
+            - name: SPRING_RABBITMQ_HOST
+              value: "54.180.222.74"
+            - name: SPRING_RABBITMQ_PORT
+              value: "5671"
+            # 자체 서명 CA라 broker-ca의 ca.pem으로 서버 인증서를 검증한다.
+            - name: SPRING_RABBITMQ_SSL_ENABLED
+              value: "true"
+            - name: SPRING_RABBITMQ_SSL_BUNDLE
+              value: "broker"
+            - name: SPRING_SSL_BUNDLE_PEM_BROKER_TRUSTSTORE_CERTIFICATE
+              value: "file:/etc/autota/broker/ca.pem"
+            # kubectl이 캐시를 쓸 자리. 이 사용자는 홈 디렉터리가 없다.
+            - name: HOME
+              value: "/tmp"
+            - name: JUDGE_RUNNER
+              value: "kubernetes"
+            # 채점 이미지. 워크플로가 배포할 때 태그를 워커와 같은 커밋 SHA로 바꾼다.
+            - name: JUDGE_IMAGE
+              value: "ghcr.io/pproject-autota/judge-image:JUDGE_IMAGE_TAG"
+            # 채점 Pod는 judge 네임스페이스의 채점 노드 풀에 뜬다. 비공개 이미지는 judge의 ghcr-pull로 받는다.
+            - name: JUDGE_KUBERNETES_NODE_POOL
+              value: "judge"
+            - name: JUDGE_KUBERNETES_IMAGE_PULL_SECRET
+              value: "ghcr-pull"
+            # 결과 메시지의 workerId. Pod 이름이 들어간다.
+            - name: JUDGE_WORKER_ID
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+          resources:
+            requests:
+              cpu: 50m
+              memory: 384Mi
+            # 이미지가 힙을 한도의 75%로 잡는다(judge-worker/Dockerfile).
+            limits:
+              memory: 768Mi
+          # 버스트형 노드라 기동이 느릴 수 있다. 최대 150초까지 기다린다.
+          startupProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: health
+            periodSeconds: 5
+            failureThreshold: 30
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: health
+            periodSeconds: 10
+            timeoutSeconds: 3
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: health
+            periodSeconds: 10
+            timeoutSeconds: 3
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            # 루트 파일시스템이 읽기 전용이라 Tomcat 임시 폴더와 kubectl 캐시 자리를 따로 준다.
+            - name: tmp
+              mountPath: /tmp
+            - name: broker-ca
+              mountPath: /etc/autota/broker
+              readOnly: true
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: broker-ca
+          secret:
+            secretName: broker-ca

@@ -1,0 +1,11 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - deployment.yaml
+
+images:
+  # 워크플로가 배포할 때 이 태그를 커밋 SHA로 바꿔 적용한다(저장소 파일은 바뀌지 않는다).
+  # deployment.yaml의 JUDGE_IMAGE_TAG도 같은 SHA로 바꾼다. 손으로 적용할 때는 둘 다 GHCR에 있는 SHA를 넣는다.
+  - name: ghcr.io/pproject-autota/judge-worker
+    newTag: JUDGE_IMAGE_TAG

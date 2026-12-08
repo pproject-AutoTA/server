@@ -1,0 +1,60 @@
+# 채점 Job이 뜨는 judge 네임스페이스와, judge-worker가 거기에 Job을 띄우는 권한.
+# 사람이 클러스터를 만든 직후 한 번 적용한다(deploy/README.md). 배포 계정에는 이 권한이 없다.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: judge
+  labels:
+    # 채점 Pod는 비루트·권한 상승 금지 등 restricted 기준을 지킨다. 어긴 Pod는 만들어지지 않는다.
+    pod-security.kubernetes.io/enforce: restricted
+---
+# 학생 코드가 도는 Pod는 어디와도 통신하지 못한다(docs/architecture.md §4).
+# 정책 엔진이 없는 클러스터에서는 에러 없이 무시되므로, 적용 뒤 채점 Pod에서 접속이 막히는지 확인한다.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: deny-all
+  namespace: judge
+spec:
+  podSelector: {}
+  policyTypes: ["Ingress", "Egress"]
+---
+# judge-worker Pod가 쓰는 계정. Deployment는 autota에, 권한은 judge에만 있다.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: judge-worker
+  namespace: autota
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: judge-runner
+  namespace: judge
+rules:
+  # 제출마다 Job을 만들고, 끝나면 지운다.
+  - apiGroups: ["batch"]
+    resources: ["jobs"]
+    verbs: ["create", "delete"]
+  # Pod가 떴는지, 어떻게 끝났는지 읽는다.
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list"]
+  # 요청을 표준 입력으로 넣고 결과를 표준 출력으로 받는다. kubectl은 버전에 따라 get 또는 create로 붙는다.
+  - apiGroups: [""]
+    resources: ["pods/attach"]
+    verbs: ["get", "create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: judge-runner
+  namespace: judge
+subjects:
+  - kind: ServiceAccount
+    name: judge-worker
+    namespace: autota
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: judge-runner
