@@ -208,15 +208,21 @@ class KubernetesRunnerTest {
         void 밖으로_접속하지_못하고_루트에_쓰지_못한다() throws Exception {
             // 접속이나 쓰기에 성공하면 그 줄이 출력돼 WA가 된다.
             // 이름 대신 주소로 붙는다. 정책이 패킷을 버리는 클러스터에서는 DNS 조회가 벽시계 상한보다 오래 걸린다.
+            // NetworkPolicy는 Pod가 뜬 직후 잠깐 적용되지 않을 수 있어서(kind의 kindnet), 3초 뒤에도 붙을 때만 접속으로 본다.
             String code = """
-                    import os, socket
+                    import os, socket, time
                     api = os.environ.get("KUBERNETES_SERVICE_HOST", "10.96.0.1")
+                    deadline = time.monotonic() + 3
                     for host, port in (("1.1.1.1", 53), ("8.8.8.8", 53), (api, 443)):
-                        try:
-                            socket.create_connection((host, port), timeout=1).close()
-                            print("connected", host)
-                        except OSError:
-                            pass
+                        while True:
+                            try:
+                                socket.create_connection((host, port), timeout=1).close()
+                            except OSError:
+                                break
+                            if time.monotonic() > deadline:
+                                print("connected", host)
+                                break
+                            time.sleep(0.2)
                     try:
                         open("/tmp/x", "w").close()
                         print("wrote /tmp")
