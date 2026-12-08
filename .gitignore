@@ -104,3 +104,4 @@ backend.hcl
 # deploy/README.md 절차에서 잠깐 만드는 파일 (DB 비밀번호, 클러스터 토큰)
 *.kubeconfig
 core-api.env
+broker.env
