@@ -12,7 +12,7 @@ Secret은 저장소에 두지 않는다. 아래 명령으로 사람이 직접 �
 
 ## 처음 한 번 (클러스터를 만들 때마다)
 
-명령은 저장소 루트에서 실행한다. 중간에 만드는 `core-api.env`와 `deployer.kubeconfig`에는 비밀번호와 토큰이 들어간다. `.gitignore`에 넣어 뒀지만 만든 뒤 바로 지운다.
+명령은 저장소 루트에서 실행한다. 중간에 만드는 `core-api.env`, `broker.env`, `deployer.kubeconfig`에는 비밀번호와 토큰이 들어간다. `.gitignore`에 넣어 뒀지만 만든 뒤 바로 지운다.
 
 ### 1. 네임스페이스와 배포 계정
 
@@ -42,6 +42,29 @@ rm core-api.env
 - DB는 Supabase **공유 풀러의 세션 모드(포트 5432)**로 붙는다. 직접 연결은 IPv6 전용이고, 트랜잭션 모드(6543)는 prepared statement를 지원하지 않는다(ADR 0005).
 - `JWT_SECRET`을 빠뜨리면 `application.yml`의 로컬용 더미 키로 뜬다. 반드시 넣는다.
 - 이 Secret이 없으면 Pod가 뜨지 않는다.
+
+### 2-1. 브로커 Secret
+
+운영 RabbitMQ(`infra/ec2/`)에 붙는 계정과 CA 인증서다. 주소와 포트는 `core-api/deployment.yaml`에 적혀 있다.
+
+`broker.env`를 만들어 EC2 `.env`의 서비스 계정 값을 채운다.
+
+```
+SPRING_RABBITMQ_USERNAME=<서비스 계정>
+SPRING_RABBITMQ_PASSWORD=<비밀번호>
+```
+
+```bash
+kubectl -n autota create secret generic broker-secret --from-env-file=broker.env
+rm broker.env
+
+# EC2의 certs/ca.pem을 받아 온다. 비밀은 아니다. ca-key.pem과 server-key.pem은 가져오지 않는다.
+kubectl -n autota create secret generic broker-ca --from-file=ca.pem=ca.pem
+```
+
+- 두 Secret이 없으면 Pod가 뜨지 않는다.
+- core-api는 `ca.pem`으로 브로커의 서버 인증서를 검증한다. 인증서의 SAN이 접속 주소(탄력 IP)와 다르면 연결이 실패한다.
+- 계정 값을 바꾸면 Secret을 다시 만들고 `kubectl -n autota rollout restart deployment/core-api`를 한다.
 
 ### 3. 이미지 받기
 
@@ -152,7 +175,7 @@ kubectl apply -f deploy/bootstrap/deployer-rbac.yaml
 - **IP로 직접 들어오면 인증서 오류가 난다.** 도메인으로만 접속한다.
 - **CORS는 로컬 오리진만 허용한다.** 프론트 주소가 생기면 `deployment.yaml`의 `CORS_ALLOWED_ORIGINS`에 추가한다.
 - **테이블은 Hibernate가 만든다.** `SPRING_JPA_HIBERNATE_DDL_AUTO=update`를 준다. 컬럼 삭제·타입 변경과 enum 값 추가(`role` 체크 제약)는 반영되지 않는다. `sql/schema.sql`이 들어오면 지운다.
-- **헬스 체크에서 RabbitMQ를 뺐다.** 브로커 접속 정보는 judge-worker를 배포할 때 붙인다.
+- **브로커가 내려가면 `/actuator/health`가 DOWN이 된다.** Pod의 liveness·readiness는 RabbitMQ를 보지 않아 재시작되지는 않는다. 제출 API와 운영 현황 API만 실패한다.
 - **손으로 `kubectl apply -k`를 하면 저장소에 적힌 `newTag`로 되돌아간다.** 평소 배포는 워크플로에 맡긴다.
 - **Supabase 무료 프로젝트가 일시 정지되면** Pod가 기동에 실패한다(ADR 0005).
 - **클러스터를 다시 만들면** 위의 "처음 한 번"을 전부 다시 한다. API 서버 주소와 토큰이 바뀌어 `KUBE_CONFIG`도 다시 넣어야 한다.
