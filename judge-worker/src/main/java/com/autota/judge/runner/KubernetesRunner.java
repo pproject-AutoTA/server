@@ -5,6 +5,7 @@ import com.autota.judge.message.JudgeResult.ErrorCode;
 import com.autota.judge.runner.Cli.Captured;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.InitializingBean;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
@@ -31,11 +32,14 @@ import java.util.concurrent.TimeoutException;
  */
 @Component
 @ConditionalOnProperty(name = "judge.runner", havingValue = "kubernetes")
-public class KubernetesRunner implements JudgeRunner {
+public class KubernetesRunner implements JudgeRunner, InitializingBean {
 
     private static final Logger log = LoggerFactory.getLogger(KubernetesRunner.class);
 
     private static final String CONTAINER = "judge";
+    /** 채점 Job과 Pod에 붙이는 레이블. 워커가 뜰 때 이 레이블로 남은 Job을 찾는다. */
+    private static final String JOB_LABEL = "app";
+    private static final String JOB_LABEL_VALUE = "judge";
     private static final Duration COMMAND_TIMEOUT = Duration.ofSeconds(30);
     private static final Duration POLL_INTERVAL = Duration.ofMillis(500);
     /** attach가 끝난 뒤 kubelet이 종료 상태를 올릴 때까지 기다리는 시간. */
@@ -80,6 +84,32 @@ public class KubernetesRunner implements JudgeRunner {
         this.imagePullPolicy = imagePullPolicy;
         this.imagePullSecret = imagePullSecret;
         this.nodePool = nodePool;
+    }
+
+    /** 워커가 뜰 때 한 번 돈다. 큐 소비는 빈이 모두 만들어진 뒤에 시작하므로 첫 채점보다 먼저다. */
+    @Override
+    public void afterPropertiesSet() {
+        deleteLeftoverJobs();
+    }
+
+    /**
+     * 앞선 워커가 지우지 못한 Job을 지운다. 워커가 채점 중에 죽으면 Job이 activeDeadlineSeconds까지 남는데,
+     * 채점 노드에는 Pod가 하나만 들어가서 그동안 새 Job이 뜨지 못하고 SCHEDULE_TIMEOUT으로 시도 횟수를 쓴다.
+     * 워커가 1개라는 전제다(deploy/judge-worker/deployment.yaml). 여럿이면 다른 워커가 채점 중인 Job까지 지운다.
+     * 실패해도 워커는 뜬다. 남은 Job은 전처럼 클러스터가 지운다.
+     */
+    void deleteLeftoverJobs() {
+        try {
+            Captured out = kubectl(List.of("delete", "jobs", "-l", JOB_LABEL + "=" + JOB_LABEL_VALUE,
+                    "--ignore-not-found", "--wait=false", "-o", "name"), null, COMMAND_TIMEOUT, Cli.SMALL);
+            if (out.exitCode() != 0) {
+                log.warn("남은 채점 Job을 지우지 못했다: {}", out.stderr());
+            } else if (!out.stdout().isBlank()) {
+                log.warn("앞선 워커가 남긴 채점 Job을 지웠다: {}", String.join(" ", out.stdout().lines().toList()));
+            }
+        } catch (RunnerException e) {
+            log.warn("남은 채점 Job을 지우지 못했다: {}", e.getMessage());
+        }
     }
 
     @Override
@@ -165,13 +195,13 @@ public class KubernetesRunner implements JudgeRunner {
         spec.put("activeDeadlineSeconds", startTimeout.plus(timeout).toSeconds());
         spec.put("ttlSecondsAfterFinished", TTL_SECONDS);
         spec.put("template", Map.of(
-                "metadata", Map.of("labels", Map.of("app", "judge")),
+                "metadata", Map.of("labels", Map.of(JOB_LABEL, JOB_LABEL_VALUE)),
                 "spec", pod));
 
         Map<String, Object> job = new LinkedHashMap<>();
         job.put("apiVersion", "batch/v1");
         job.put("kind", "Job");
-        job.put("metadata", Map.of("name", name, "labels", Map.of("app", "judge")));
+        job.put("metadata", Map.of("name", name, "labels", Map.of(JOB_LABEL, JOB_LABEL_VALUE)));
         job.put("spec", spec);
         return job;
     }

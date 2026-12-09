@@ -140,6 +140,27 @@ class KubernetesRunnerTest {
             assertThat(e.code()).isEqualTo(ErrorCode.RUNNER_ERROR);
             assertThat(e.getMessage()).contains("CreateContainerConfigError", "secret not found");
         }
+
+        @Test
+        void 뜰_때_채점_레이블의_Job만_지운다() throws Exception {
+            Path calls = dir.resolve("calls");
+            KubernetesRunner runner = runnerWith("echo \"$@\" >> '%s'\n".formatted(calls));
+
+            runner.afterPropertiesSet();
+
+            // 레이블 없이 지우면 judge 네임스페이스의 다른 Job까지 지운다.
+            assertThat(Files.readAllLines(calls)).singleElement().asString()
+                    .startsWith("--namespace judge delete jobs -l app=judge ")
+                    .contains("--wait=false");
+        }
+
+        @Test
+        void 남은_Job을_지우지_못해도_워커는_뜬다() throws Exception {
+            // Role을 다시 적용하지 않은 클러스터에서는 list가 거부된다. 그래도 채점은 해야 한다.
+            KubernetesRunner runner = runnerWith("echo 'forbidden' >&2; exit 1\n");
+
+            runner.afterPropertiesSet();
+        }
     }
 
     /**
@@ -288,6 +309,23 @@ class KubernetesRunnerTest {
             Cli.Captured jobs = Cli.run(List.of("kubectl", "--namespace", "judge", "get", "jobs", "-o", "name"),
                     null, Duration.ofSeconds(30), Cli.SMALL);
             assertThat(jobs.stdout()).doesNotContain("judge-" + request.submissionId() + "-");
+        }
+
+        @Test
+        void 뜰_때_앞선_워커가_남긴_Job을_지운다() throws Exception {
+            // 워커가 요청을 넣기 전에 죽은 경우. 컨테이너는 표준 입력을 기다리며 activeDeadlineSeconds까지 남는다.
+            KubernetesRunner runner = runner(IMAGE, "", "");
+            String name = "judge-0-leftover";
+            byte[] manifest = Fixtures.json(runner.job(name, Fixtures.request(1), Duration.ofSeconds(300)));
+            Cli.Captured created = Cli.run(List.of("kubectl", "--namespace", "judge", "create", "-f", "-"),
+                    manifest, Duration.ofSeconds(30), Cli.SMALL);
+            assertThat(created.exitCode()).as(created.stderr()).isZero();
+
+            runner.afterPropertiesSet();
+
+            Cli.Captured jobs = Cli.run(List.of("kubectl", "--namespace", "judge", "get", "jobs", "-o", "name"),
+                    null, Duration.ofSeconds(30), Cli.SMALL);
+            assertThat(jobs.stdout()).doesNotContain(name);
         }
     }
 }

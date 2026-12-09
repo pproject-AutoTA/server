@@ -92,7 +92,7 @@ cd judge-worker && JUDGE_K8S_TEST=true sh ./gradlew test
 
 요청을 파일로 마운트하지 않는다. 학생 코드가 같은 사용자로 돌아서 기대 출력을 읽을 수 있기 때문이다.
 
-워커가 죽어 Job을 지우지 못해도 남지 않는다. `activeDeadlineSeconds`가 컨테이너를 끊고 `ttlSecondsAfterFinished`(5분)가 Job을 지운다.
+워커가 죽어 Job을 지우지 못하면 다음 워커가 뜰 때 `app=judge` 레이블의 Job을 모두 지운다. 채점 노드에는 Pod가 하나만 들어가서, 남은 Job이 있으면 새 Job이 뜨지 못하고 `SCHEDULE_TIMEOUT`으로 시도 횟수를 쓰기 때문이다. 워커가 1개라는 전제다. 워커를 늘리면 다른 워커가 채점 중인 Job까지 지우므로 이 정리를 먼저 고친다. 정리가 실패해도 `activeDeadlineSeconds`가 컨테이너를 끊고 `ttlSecondsAfterFinished`(5분)가 Job을 지운다.
 
 DockerRunner와 다른 점은 이렇다.
 
