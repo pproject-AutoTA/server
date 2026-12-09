@@ -138,6 +138,7 @@ kubectl -n judge get jobs,pods --watch
 ```
 
 - NetworkPolicy는 정책 엔진이 있어야 동작한다. 이 클러스터는 Cilium을 켜 뒀다(`infra/terraform/main.tf`).
+- `deploy/bootstrap/judge.yaml`의 Role을 고치면 위 명령으로 다시 적용한다. 배포 계정에는 이 권한이 없어 워크플로가 대신 하지 않는다.
 - 채점 노드가 0대면 Job이 뜨지 못하고, 제출은 `SCHEDULE_TIMEOUT`으로 4번 시도한 뒤 `FAILED`가 된다.
 - 브로커 Secret(`broker-secret`, `broker-ca`)은 core-api와 같이 쓴다(2-1).
 

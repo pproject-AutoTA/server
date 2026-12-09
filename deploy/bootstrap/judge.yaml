@@ -32,10 +32,10 @@ metadata:
   name: judge-runner
   namespace: judge
 rules:
-  # 제출마다 Job을 만들고, 끝나면 지운다.
+  # 제출마다 Job을 만들고, 끝나면 지운다. list는 워커가 뜰 때 앞선 워커가 남긴 Job을 찾아 지우는 데 쓴다.
   - apiGroups: ["batch"]
     resources: ["jobs"]
-    verbs: ["create", "delete"]
+    verbs: ["create", "delete", "list"]
   # Pod가 떴는지, 어떻게 끝났는지 읽는다.
   - apiGroups: [""]
     resources: ["pods"]
