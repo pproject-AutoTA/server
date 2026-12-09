@@ -3,9 +3,6 @@
 spring:
   application:
     name: judge-worker
-  main:
-    # HTTP로 받는 것이 없다. 큐만 본다.
-    web-application-type: none
   rabbitmq:
     host: localhost
     port: 5672
@@ -22,8 +19,19 @@ spring:
         concurrency: 1
         max-concurrency: 1
 
+# 업무용 HTTP는 없다. 헬스 체크만 받는다(/actuator/health).
+server:
+  port: 8081
+
+management:
+  endpoint:
+    health:
+      # K8s가 쓰는 /actuator/health/liveness, /readiness를 켠다.
+      probes:
+        enabled: true
+
 judge:
-  # docker: 호스트 Docker로 띄운다(로컬). 운영용 kubernetes는 아직 없다.
+  # docker: 호스트 Docker로 띄운다(로컬). kubernetes: K8s Job으로 띄운다(운영).
   runner: docker
   # 채점 이미지. 로컬에서는 미리 빌드해 둔다(judge-image/README.md).
   image: autota/judge-image:local
@@ -35,3 +43,18 @@ judge:
   run-margin: 30s
   # 결과 발행 뒤 브로커 확인을 기다리는 시간.
   confirm-timeout: 5s
+  # runner가 kubernetes일 때만 쓴다.
+  kubernetes:
+    kubectl-command: kubectl
+    # 채점 Job을 띄우는 네임스페이스. NetworkPolicy로 밖과 끊겨 있다(deploy/bootstrap/judge.yaml).
+    namespace: judge
+    # Job을 만들고 컨테이너가 뜰 때까지 기다리는 시간. contracts/README.md가 전제하는 60초와 맞춘다.
+    # 배포 직후 첫 채점은 노드가 채점 이미지를 새로 받느라 이 시간의 대부분을 쓸 수 있다.
+    start-timeout: 60s
+    # 채점 컨테이너의 CPU(request = limit).
+    cpu: "1"
+    image-pull-policy: IfNotPresent
+    # 채점 이미지가 비공개일 때 쓰는 Secret 이름. 비우면 쓰지 않는다.
+    image-pull-secret: ""
+    # 채점 노드 풀(노드 레이블 autota/pool 값). 비우면 아무 노드에나 뜬다.
+    node-pool: ""

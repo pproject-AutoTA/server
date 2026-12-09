@@ -18,10 +18,14 @@ RUN sh ./gradlew --no-daemon bootJar && cp build/libs/*.jar app.jar
 FROM eclipse-temurin:21-jre
 # DockerRunner가 docker CLI로 채점 컨테이너를 띄운다. 데몬은 넣지 않고 호스트 소켓을 마운트해 쓴다.
 COPY --from=docker:29-cli /usr/local/bin/docker /usr/local/bin/docker
+# KubernetesRunner가 kubectl로 채점 Job을 띄운다. 클러스터 안에서는 Pod의 서비스 계정으로 붙는다.
+COPY --from=registry.k8s.io/kubectl:v1.36.0 /bin/kubectl /usr/local/bin/kubectl
 RUN useradd --system --uid 10001 --no-create-home app
 WORKDIR /app
 COPY --from=build /workspace/app.jar app.jar
 # 호스트 Docker 소켓을 쓰려면 소켓에 접근할 수 있는 사용자로 띄워야 한다(로컬 compose는 root).
 USER 10001
+# 헬스 체크(/actuator/health)
+EXPOSE 8081
 ENV JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=75"
 ENTRYPOINT ["java", "-jar", "app.jar"]

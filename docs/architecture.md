@@ -63,7 +63,7 @@ core-api/src/main/java/com/autota/server/
 | 패키지 | 하는 일 |
 | --- | --- |
 | `consumer` | `judge.queue` 소비, 실패 재시도, 반복 실패는 DLQ로 격리 |
-| `runner` | `JudgeRunner` 인터페이스. `DockerRunner`(로컬), `KubernetesRunner`(운영). 프로파일로 선택 |
+| `runner` | `JudgeRunner` 인터페이스. `DockerRunner`(로컬), `KubernetesRunner`(운영). `judge.runner` 설정값으로 선택 |
 | `judge` | 테스트케이스 그룹별 실행, 출력 비교, AC·WA·TLE·MLE·RE 판정, CPU 시간·메모리 측정 |
 | `publisher` | `result.queue`로 JudgeResult 발행 |
 
@@ -99,7 +99,7 @@ RabbitMQ 하나를 세 서비스가 같이 쓴다. 운영 브로커는 **클러�
 | 네트워크 | `--network none` | NetworkPolicy로 judge 네임스페이스 ingress·egress 기본 거부. Pod에는 네트워크를 끄는 옵션이 없다 |
 | 파일시스템 | `--read-only` + 작업 디렉터리만 쓰기 | `readOnlyRootFilesystem` + `emptyDir` 작업 디렉터리 |
 | 사용자·권한 | `--user`, `--cap-drop ALL` | `runAsNonRoot`, `capabilities.drop: [ALL]` |
-| 프로세스 수 | `--pids-limit` | Pod spec으로는 못 건다. 채점 노드 풀의 kubelet 설정(`podMaxPids`)으로 건다. `RLIMIT_NPROC`는 같은 UID의 프로세스를 컨테이너 구분 없이 세서, 한 제출의 fork 폭탄이 같은 노드의 다른 채점을 막으므로 쓰지 않는다 |
+| 프로세스 수 | `--pids-limit` | Pod spec으로는 못 건다. 채점 노드 풀의 kubelet 설정(`podMaxPids`)으로 건다. **아직 걸지 않았다**(`judge-worker/README.md`). `RLIMIT_NPROC`는 같은 UID의 프로세스를 컨테이너 구분 없이 세서, 한 제출의 fork 폭탄이 같은 노드의 다른 채점을 막으므로 쓰지 않는다 |
 | 배치 | — | 채점 노드 풀에 taint, Job에 toleration. 다른 워크로드는 못 오지만 DaemonSet(kube-proxy, CNI 등)은 모든 노드에 뜬다 |
 
 NetworkPolicy는 정책을 지원하는 네트워크 플러그인이 없으면 에러 없이 무시된다. AKS 기본값은 `networkPolicy: none`이라 클러스터 생성 시 정책 엔진을 명시해서 켜고, 채점 Pod 안에서 외부 접속이 실패하는지 테스트로 확인한다.
@@ -145,7 +145,7 @@ Docker 소켓 마운트는 호스트 root 권한과 같다. 로컬 전용이고 
 
 | | 로컬 | 운영 |
 | --- | --- | --- |
-| 채점 실행 | `DockerRunner` | `KubernetesRunner` (Job 생성 → 완료 대기 → 표준 출력·종료 상태 회수 → 삭제) |
+| 채점 실행 | `DockerRunner` | `KubernetesRunner` (Job 생성 → Pod 기동 대기 → attach로 요청을 표준 입력에 넣고 표준 출력 회수 → 종료 상태 회수 → 삭제) |
 | DB | compose postgres | Supabase |
 | 브로커 | compose RabbitMQ (5672) | 학교 EC2 RabbitMQ (AMQPS 5671) |
 | 네트워크 차단 | `--network none` | NetworkPolicy 기본 거부 |
@@ -156,7 +156,7 @@ Docker 소켓 마운트는 호스트 root 권한과 같다. 로컬 전용이고 
 | 위치 | 내용 |
 | --- | --- |
 | `infra/` | `infra/terraform/`에 Terraform. VNet, AKS, 노드 풀, 상태 백엔드(Azure Storage). 채점 노드 풀은 judge-worker를 올리기 전까지 0대로 둔다. `infra/ec2/`에는 학교 EC2의 RabbitMQ compose 파일(Terraform 밖이라 재현 기록용) |
-| `deploy/` | K8s 매니페스트. Deployment·Service, 배포 계정 RBAC. Secret(설정값, 브로커 접속 정보, `imagePullSecrets`)은 저장소에 두지 않고 `deploy/README.md`의 명령으로 만든다. Ingress, judge 네임스페이스·NetworkPolicy·RBAC(judge-worker가 Job을 만들고 결과를 읽을 권한)은 아직 없다 |
+| `deploy/` | K8s 매니페스트. Deployment·Service, 배포 계정 RBAC. Secret(설정값, 브로커 접속 정보, `imagePullSecrets`)은 저장소에 두지 않고 `deploy/README.md`의 명령으로 만든다. judge 네임스페이스·NetworkPolicy·RBAC(judge-worker가 Job을 만들고 결과를 읽을 권한)은 `deploy/bootstrap/judge.yaml`에 있고 사람이 한 번 적용한다. Ingress는 아직 없다 |
 | `.github/workflows/` | 서비스별 워크플로. `paths:` 필터로 바뀐 서비스만 빌드 → GHCR 푸시 → 배포 |
 
 배포는 `develop`에서 나간다. `develop`에 push되면 바뀐 서비스의 이미지를 빌드해 GHCR에 올리고 클러스터에 적용한다. `main`은 쓰지 않는다(ADR 0013). 배포 잡은 저장소 변수 `AKS_DEPLOY`가 `true`일 때만 돌고, 아니면 GHCR 푸시까지만 한다. 클러스터는 크레딧 때문에 쓰지 않을 때 `az aks stop`으로 내린다. 멈춘 동안 Deployment 등이 관리하는 객체는 유지되고, 다시 올릴 때는 15~30분 간격을 둔다. 내려 둘 때는 `AKS_DEPLOY`를 꺼 두고, 다시 올린 뒤 켜고 워크플로를 수동으로 실행해 현재 `develop`을 내보낸다(`deploy/README.md`).

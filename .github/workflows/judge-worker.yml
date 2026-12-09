@@ -1,7 +1,9 @@
-# judge-worker 빌드·테스트.
-#   PR, develop push  채점 이미지 빌드 → 빌드·테스트 → 실행 이미지 빌드
-# DockerRunnerTest가 실제 채점 이미지를 띄우므로 테스트 전에 judge-image를 빌드한다.
-# 이미지 푸시와 배포는 KubernetesRunner 이슈에서 추가한다.
+# judge-worker 빌드, 이미지 푸시, 배포.
+#   PR            채점 이미지 빌드 → 빌드·테스트 → 실행 이미지 빌드, 매니페스트 렌더링
+#   develop push  위 과정 → judge-worker·judge-image를 GHCR에 푸시 → AKS 배포
+#   수동 실행     develop에서 실행하면 push와 같다.
+# 테스트가 실제 채점 이미지를 띄운다. DockerRunnerTest는 러너의 Docker로, KubernetesRunnerTest는 kind 클러스터로 돈다.
+# 배포 잡은 저장소 변수 AKS_DEPLOY가 true일 때만 돈다(deploy/README.md).
 # paths 필터로 도는 워크플로라 브랜치 보호의 필수 체크로 걸지 않는다(git-convention §4).
 
 name: judge-worker
@@ -12,6 +14,8 @@ on:
       - judge-worker/**
       - judge-image/**
       - contracts/**
+      - deploy/judge-worker/**
+      - deploy/bootstrap/judge.yaml
       - .github/workflows/judge-worker.yml
   push:
     branches: [develop]
@@ -19,6 +23,8 @@ on:
       - judge-worker/**
       - judge-image/**
       - contracts/**
+      - deploy/judge-worker/**
+      - deploy/bootstrap/judge.yaml
       - .github/workflows/judge-worker.yml
   workflow_dispatch:
 
@@ -27,12 +33,13 @@ permissions:
 
 concurrency:
   group: judge-worker-${{ github.ref }}
+  # PR은 새 커밋이 오면 앞의 실행을 끊는다. develop은 이미지 푸시가 중간에 끊기지 않게 둔다.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: judge-worker
@@ -46,15 +53,110 @@ jobs:
       - name: 채점 이미지 빌드
         working-directory: .
         run: docker build -t autota/judge-image:local judge-image
+      # KubernetesRunnerTest용 클러스터. 운영과 같은 judge 네임스페이스·NetworkPolicy를 적용한다.
+      - name: 테스트 클러스터 준비
+        working-directory: .
+        run: |
+          kind create cluster --wait 120s
+          kind load docker-image autota/judge-image:local
+          kubectl apply -f deploy/bootstrap/namespace.yaml -f deploy/bootstrap/judge.yaml
+      # 테스트는 클러스터 관리자 권한으로 돌아서 Role에 빠진 권한을 잡지 못한다. 워커 계정으로 따로 묻는다.
+      # 목록은 KubernetesRunner가 부르는 kubectl 명령과 맞춘다. attach는 kubectl 버전에 따라 get 또는 create다.
+      # 하위 리소스는 --subresource로 묻는다. pods/attach라고 쓰면 이름이 attach인 Pod를 묻는 것이 된다.
+      - name: judge-worker 계정 권한 확인
+        run: |
+          as=system:serviceaccount:autota:judge-worker
+          failed=0
+          for want in "create jobs" "delete jobs" "list jobs" "get pods" "list pods" \
+                      "create pods --subresource=attach" "get pods --subresource=attach"; do
+            if ! kubectl auth can-i --as="$as" -n judge $want > /dev/null; then
+              echo "::error::judge-worker 계정이 judge에서 '$want'를 하지 못한다(deploy/bootstrap/judge.yaml)."
+              failed=1
+            fi
+          done
+          # 채점에 쓰지 않는 권한이 붙지 않았는지도 본다.
+          for deny in "get secrets" "create pods --subresource=exec" "create pods" "delete pods"; do
+            if kubectl auth can-i --as="$as" -n judge $deny > /dev/null; then
+              echo "::error::judge-worker 계정이 judge에서 '$deny'를 할 수 있다(deploy/bootstrap/judge.yaml)."
+              failed=1
+            fi
+          done
+          exit $failed
       # gradlew는 실행 권한 없이 커밋돼 있어 sh로 부른다.
       - run: sh ./gradlew build
+        env:
+          JUDGE_K8S_TEST: "true"
       - name: 테스트가 건너뛰지 않았는지 확인
         run: |
-          report=build/test-results/test/TEST-com.autota.judge.runner.DockerRunnerTest.xml
-          if [ ! -f "$report" ] || ! grep -q 'skipped="0"' "$report"; then
-            echo "::error::DockerRunnerTest가 돌지 않았다. 채점 이미지를 띄우지 못했다."
-            exit 1
-          fi
+          for name in DockerRunnerTest 'KubernetesRunnerTest$클러스터에서'; do
+            report="build/test-results/test/TEST-com.autota.judge.runner.${name}.xml"
+            if [ ! -f "$report" ] || ! grep -q 'skipped="0"' "$report"; then
+              echo "::error::${name}가 돌지 않았다. 채점 이미지를 띄우지 못했다."
+              exit 1
+            fi
+          done
       - name: 실행 이미지 빌드
         working-directory: .
         run: docker build -t judge-worker judge-worker
+      # 매니페스트가 깨졌으면 머지 전에 잡는다.
+      - name: 매니페스트 렌더링
+        working-directory: deploy
+        run: kubectl kustomize judge-worker > /dev/null
+
+  image:
+    # develop의 push와 수동 실행에서만 올린다. 다른 브랜치에서 수동 실행하면 빌드만 한다.
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/develop'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        # 두 이미지를 같은 커밋 SHA로 올린다. 워커는 자기와 같은 SHA의 채점 이미지를 띄운다.
+        name: [judge-worker, judge-image]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v7
+        with:
+          context: ${{ matrix.name }}
+          push: true
+          tags: ghcr.io/pproject-autota/${{ matrix.name }}:${{ github.sha }}
+          cache-from: type=gha,scope=${{ matrix.name }}
+          cache-to: type=gha,scope=${{ matrix.name }},mode=max
+
+  deploy:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/develop' && vars.AKS_DEPLOY == 'true'
+    needs: image
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      # autota 네임스페이스에만 권한이 있는 배포 계정의 kubeconfig(deploy/README.md).
+      - name: kubeconfig 준비
+        env:
+          KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}
+        run: |
+          if [ -z "$KUBE_CONFIG" ]; then
+            echo "::error::저장소 Secret KUBE_CONFIG가 비어 있다. deploy/README.md 6단계를 따른다."
+            exit 1
+          fi
+          install -m 700 -d "$RUNNER_TEMP/kube"
+          printf '%s' "$KUBE_CONFIG" > "$RUNNER_TEMP/kube/config"
+          chmod 600 "$RUNNER_TEMP/kube/config"
+          echo "KUBECONFIG=$RUNNER_TEMP/kube/config" >> "$GITHUB_ENV"
+      # 워커 이미지와 채점 이미지(JUDGE_IMAGE)를 방금 올린 커밋 SHA로 바꿔 적용한다. 저장소 파일은 바뀌지 않는다.
+      - name: 매니페스트 적용
+        working-directory: deploy/judge-worker
+        run: |
+          sed -i "s/JUDGE_IMAGE_TAG/${GITHUB_SHA}/g" deployment.yaml kustomization.yaml
+          kubectl apply -k .
+      - name: 롤아웃 대기
+        run: kubectl -n autota rollout status deployment/judge-worker --timeout=300s

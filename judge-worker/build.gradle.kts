@@ -23,6 +23,9 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-amqp")
     // 메시지 본문을 직접 읽고 쓴다(contracts/README.md 구현 메모)
     implementation("org.springframework.boot:spring-boot-starter-jackson")
+    // 헬스 체크(/actuator/health). K8s가 살아 있는지 본다
+    implementation("org.springframework.boot:spring-boot-starter-webmvc")
+    implementation("org.springframework.boot:spring-boot-starter-actuator")
 
     // Test
     testImplementation("org.springframework.boot:spring-boot-starter-test")
