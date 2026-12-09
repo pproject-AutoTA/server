@@ -60,6 +60,28 @@ jobs:
           kind create cluster --wait 120s
           kind load docker-image autota/judge-image:local
           kubectl apply -f deploy/bootstrap/namespace.yaml -f deploy/bootstrap/judge.yaml
+      # 테스트는 클러스터 관리자 권한으로 돌아서 Role에 빠진 권한을 잡지 못한다. 워커 계정으로 따로 묻는다.
+      # 목록은 KubernetesRunner가 부르는 kubectl 명령과 맞춘다. attach는 kubectl 버전에 따라 get 또는 create다.
+      # 하위 리소스는 --subresource로 묻는다. pods/attach라고 쓰면 이름이 attach인 Pod를 묻는 것이 된다.
+      - name: judge-worker 계정 권한 확인
+        run: |
+          as=system:serviceaccount:autota:judge-worker
+          failed=0
+          for want in "create jobs" "delete jobs" "list jobs" "get pods" "list pods" \
+                      "create pods --subresource=attach" "get pods --subresource=attach"; do
+            if ! kubectl auth can-i --as="$as" -n judge $want > /dev/null; then
+              echo "::error::judge-worker 계정이 judge에서 '$want'를 하지 못한다(deploy/bootstrap/judge.yaml)."
+              failed=1
+            fi
+          done
+          # 채점에 쓰지 않는 권한이 붙지 않았는지도 본다.
+          for deny in "get secrets" "create pods --subresource=exec" "create pods" "delete pods"; do
+            if kubectl auth can-i --as="$as" -n judge $deny > /dev/null; then
+              echo "::error::judge-worker 계정이 judge에서 '$deny'를 할 수 있다(deploy/bootstrap/judge.yaml)."
+              failed=1
+            fi
+          done
+          exit $failed
       # gradlew는 실행 권한 없이 커밋돼 있어 sh로 부른다.
       - run: sh ./gradlew build
         env:
