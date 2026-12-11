@@ -36,18 +36,34 @@ public class Assignment {
     /** S3. 이 시각 이후 학생에게 점수를 공개한다. Must에서는 항상 null. */
     private Instant scoreReleaseAt;
 
+    /** PROC-01 응시 제한. 기본은 모두 꺼짐. 제출이 생긴 뒤에는 바꿀 수 없다(수정 API 없음). */
+    @Column(nullable = false)
+    private boolean fullscreenRequired;
+
+    @Column(nullable = false)
+    private boolean pasteBlocked;
+
+    @Column(nullable = false)
+    private boolean activityLogged;
+
     /** create()가 채운다. 이후 수정 불가. */
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
-    private Assignment(Long courseId, String title, Instant dueAt, Instant createdAt) {
-        this.courseId = courseId;
-        this.title = title;
-        this.dueAt = dueAt;
-        this.createdAt = createdAt;
+    public static Assignment create(Long courseId, String title, Instant dueAt) {
+        return create(courseId, title, dueAt, false, false, false);
     }
 
-    public static Assignment create(Long courseId, String title, Instant dueAt) {
-        return new Assignment(courseId, title, dueAt, Instant.now());
+    public static Assignment create(Long courseId, String title, Instant dueAt,
+                                    boolean fullscreenRequired, boolean pasteBlocked, boolean activityLogged) {
+        Assignment assignment = new Assignment();
+        assignment.courseId = courseId;
+        assignment.title = title;
+        assignment.dueAt = dueAt;
+        assignment.fullscreenRequired = fullscreenRequired;
+        assignment.pasteBlocked = pasteBlocked;
+        assignment.activityLogged = activityLogged;
+        assignment.createdAt = Instant.now();
+        return assignment;
     }
 }
