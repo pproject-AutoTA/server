@@ -30,7 +30,10 @@ public class ProfessorAssignmentService {
                 Assignment.create(
                         courseId,
                         request.title(),
-                        request.dueAt().atZone(SEOUL).toInstant()
+                        request.dueAt().atZone(SEOUL).toInstant(),
+                        Boolean.TRUE.equals(request.fullscreenRequired()),
+                        Boolean.TRUE.equals(request.pasteBlocked()),
+                        Boolean.TRUE.equals(request.activityLogged())
                 )
         );
 
@@ -39,6 +42,9 @@ public class ProfessorAssignmentService {
                 assignment.getCourseId(),
                 assignment.getTitle(),
                 LocalDateTime.ofInstant(assignment.getDueAt(), SEOUL),
+                assignment.isFullscreenRequired(),
+                assignment.isPasteBlocked(),
+                assignment.isActivityLogged(),
                 0 // 새 과제라 문제는 아직 없다
         );
 
