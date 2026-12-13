@@ -54,6 +54,9 @@ erDiagram
         timestamptz due_at
         numeric late_penalty_rate "C1"
         timestamptz score_release_at "S3"
+        boolean fullscreen_required "C8"
+        boolean paste_blocked "C8"
+        boolean activity_logged "S6"
     }
     problems {
         bigint id PK
@@ -213,6 +216,9 @@ erDiagram
 | due_at | timestamptz | NOT NULL | 마감. 이후 제출은 409(SUB-01) |
 | late_penalty_rate | numeric(5,2) | NULL | C1. 값이 있으면 마감 후 제출을 받고 감점 |
 | score_release_at | timestamptz | NULL | S3. 이 시각 이후 학생에게 점수 공개. 즉시 공개는 `now()` |
+| fullscreen_required | boolean | NOT NULL, 기본 false | C8(PROC-01). 전체화면 필수 |
+| paste_blocked | boolean | NOT NULL, 기본 false | C8(PROC-01). 붙여넣기 차단 |
+| activity_logged | boolean | NOT NULL, 기본 false | S6(PROC-01). 과정 기록 수집 |
 
 예약 공개(S3)에서 "공개 순간 미확정 점수를 확정"하는 처리를 스케줄러로 할지, 조회 시 `score_release_at <= now()`이면 확정된 것으로 볼지는 **(미정)**.
 

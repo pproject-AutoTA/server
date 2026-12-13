@@ -15,6 +15,12 @@ public record AssignmentResponse(
         String title,
         @Schema(description = "마감 시각. 한국 시간", example = "2026-12-20T23:59:00")
         LocalDateTime dueAt,
+        @Schema(description = "전체화면 필수", example = "false")
+        boolean fullscreenRequired,
+        @Schema(description = "붙여넣기 차단", example = "false")
+        boolean pasteBlocked,
+        @Schema(description = "과정 기록 수집", example = "false")
+        boolean activityLogged,
         /** 교수만 값, 학생은 null */
         @Schema(description = "수업 참여 학생 수. 학생에게는 null", example = "32")
         Integer studentCount,
