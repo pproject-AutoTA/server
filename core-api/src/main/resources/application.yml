@@ -30,6 +30,15 @@ jwt:
   secret: local-dev-only-jwt-secret-change-me-0123456789
   expires-in-seconds: 3600
 
+suspicion:
+  # 의심 라벨(PROC-05)의 임계값. 샘플 제출로 정하기 전의 임시값이다.
+  # 한 번에 들어온 글자나 붙여넣은 글자가 코드 길이의 이 비율 이상이면 BULK_INSERT
+  bulk-insert-ratio: 0.5
+  # 지운 글자와, 넣은 글자와 코드 길이의 차이가 모두 코드 길이의 이 비율 이하면 LOW_EDIT
+  low-edit-ratio: 0.05
+  # 코드 길이를 입력 시간으로 나눈 값이 분당 이 글자 수를 넘으면 TOO_FAST
+  too-fast-chars-per-minute: 600
+
 springdoc:
   default-produces-media-type: application/json
   swagger-ui:
