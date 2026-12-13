@@ -48,6 +48,6 @@ public class Score {
     public ScoreAdjustment adjust(BigDecimal score, String reason, Long professorId) {
         BigDecimal before = finalScore != null ? finalScore : autoScore;
         this.finalScore = score.setScale(2, RoundingMode.HALF_UP);
-        return new ScoreAdjustment(this, before, finalScore, reason, professorId);
+        return ScoreAdjustment.create(this, before, finalScore, reason, professorId);
     }
 }

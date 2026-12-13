@@ -39,12 +39,19 @@ public class ScoreAdjustment {
     @Column(nullable = false)
     private Instant adjustedAt;
 
-    ScoreAdjustment(Score score, BigDecimal beforeScore, BigDecimal afterScore, String reason, Long adjustedBy) {
+    private ScoreAdjustment(Score score, BigDecimal beforeScore, BigDecimal afterScore, String reason,
+                            Long adjustedBy, Instant adjustedAt) {
         this.score = score;
         this.beforeScore = beforeScore;
         this.afterScore = afterScore;
         this.reason = reason;
         this.adjustedBy = adjustedBy;
-        this.adjustedAt = Instant.now();
+        this.adjustedAt = adjustedAt;
+    }
+
+    /** 점수를 바꾸는 Score.adjust에서만 만든다. */
+    static ScoreAdjustment create(Score score, BigDecimal beforeScore, BigDecimal afterScore, String reason,
+                                  Long adjustedBy) {
+        return new ScoreAdjustment(score, beforeScore, afterScore, reason, adjustedBy, Instant.now());
     }
 }
