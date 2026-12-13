@@ -5,6 +5,7 @@ import com.autota.server.domain.submission.dto.ProfessorSubmissionDetailResponse
 import com.autota.server.domain.submission.dto.ProfessorSubmissionsResponse;
 import com.autota.server.domain.submission.dto.ScoreAdjustRequest;
 import com.autota.server.domain.submission.dto.ScoreAdjustResponse;
+import com.autota.server.domain.submission.dto.SubmissionActivityResponse;
 import com.autota.server.domain.submission.service.ProfessorSubmissionService;
 import com.autota.server.global.common.ApiResponse;
 import com.autota.server.global.exception.ErrorCode;
@@ -46,6 +47,18 @@ public class ProfessorSubmissionController {
     public ApiResponse<ProfessorSubmissionDetailResponse> getSubmission(@AuthenticationPrincipal AuthUser user,
                                                                         @PathVariable("submissionId") long submissionId) {
         return ApiResponse.ok(professorSubmissionService.getSubmission(user, submissionId));
+    }
+
+    /**
+     * 제출 과정 지표 조회. 제출 때 브라우저가 보낸 과정 기록과 서버가 붙인 의심 라벨이 나온다.
+     * 라벨은 참고 정보라 판정과 점수에 쓰지 않는다. 과정 기록 수집을 켜지 않은 과제면 기록과 라벨이 없다.
+     * 화면 이탈 기록은 여기 없고 따로 조회한다.
+     */
+    @ApiException({ErrorCode.COURSE_FORBIDDEN, ErrorCode.SUBMISSION_NOT_FOUND})
+    @GetMapping("/submissions/{submissionId}/activity")
+    public ApiResponse<SubmissionActivityResponse> getActivity(@AuthenticationPrincipal AuthUser user,
+                                                               @PathVariable("submissionId") long submissionId) {
+        return ApiResponse.ok(professorSubmissionService.getActivity(user, submissionId));
     }
 
     /**

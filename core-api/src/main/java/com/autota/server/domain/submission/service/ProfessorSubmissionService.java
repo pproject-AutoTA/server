@@ -12,8 +12,11 @@ import com.autota.server.domain.submission.dto.ProfessorSubmissionsResponse;
 import com.autota.server.domain.submission.dto.ScoreAdjustRequest;
 import com.autota.server.domain.submission.dto.ScoreAdjustResponse;
 import com.autota.server.domain.submission.dto.StudentLatestSubmission;
+import com.autota.server.domain.submission.dto.SubmissionActivityResponse;
+import com.autota.server.domain.submission.dto.SuspicionLabel;
 import com.autota.server.domain.submission.entity.Score;
 import com.autota.server.domain.submission.entity.Submission;
+import com.autota.server.domain.submission.entity.SubmissionActivity;
 import com.autota.server.domain.submission.entity.SubmissionCaseResult;
 import com.autota.server.domain.submission.repository.ScoreAdjustmentRepository;
 import com.autota.server.domain.submission.repository.ScoreRepository;
@@ -49,21 +52,29 @@ public class ProfessorSubmissionService {
     private final AssignmentQueryService assignmentQueryService;
     private final CourseService courseService;
     private final UserService userService;
+    private final SuspicionLabeler suspicionLabeler;
 
     /** 문제 하나의 제출 검토 목록. 수강생마다 한 행이고 학번순이다. 제출하지 않은 학생도 나온다. */
     @Transactional(readOnly = true)
     public List<ProfessorSubmissionsResponse> getSubmissions(AuthUser professor, long problemId) {
         ProblemJudgeInfo problem = problemQueryService.getJudgeInfo(problemId);
-        Long courseId = assignmentQueryService.getInfo(problem.assignmentId()).courseId();
-        courseService.checkAccess(courseId, professor);
+        AssignmentInfo assignment = assignmentQueryService.getInfo(problem.assignmentId());
+        courseService.checkAccess(assignment.courseId(), professor);
 
         int totalCount = problem.testcases().size();
         Map<Long, StudentLatestSubmission> latest = submissionRepository.findLatestByProblemId(problemId).stream()
                 .collect(Collectors.toMap(StudentLatestSubmission::studentId, Function.identity()));
+        // 라벨은 코드와 과정 기록으로 계산한다. 수집을 켠 과제에서만 마지막 제출들을 코드까지 다시 읽는다.
+        // shortcut: 학생 수만큼 코드(최대 64KB)를 읽는다, 목록이 느려지면 제출 때 코드 글자 수를 저장해 코드 없이 계산한다
+        Map<Long, List<SuspicionLabel>> labels = !assignment.activityLogged() ? Map.of()
+                : submissionRepository.findAllById(latest.values().stream().map(StudentLatestSubmission::id).toList())
+                        .stream()
+                        .collect(Collectors.toMap(Submission::getId,
+                                s -> suspicionLabeler.label(s.getCode(), s.getActivity())));
 
-        return userService.findSummaries(courseService.getStudentIds(courseId)).stream()
+        return userService.findSummaries(courseService.getStudentIds(assignment.courseId())).stream()
                 .map(student -> new ProfessorSubmissionsResponse(student.id(), student.name(), student.studentNo(),
-                        toLatest(latest.get(student.id()), totalCount)))
+                        toLatest(latest.get(student.id()), totalCount, labels)))
                 .toList();
     }
 
@@ -113,6 +124,30 @@ public class ProfessorSubmissionService {
                 adjustments);
     }
 
+    /** 제출 과정 지표(PROC-06). 과정 기록 수집을 켜지 않은 과제면 기록과 라벨 없이 돌려준다. */
+    @Transactional(readOnly = true)
+    public SubmissionActivityResponse getActivity(AuthUser professor, long submissionId) {
+        Submission s = submissionRepository.findById(submissionId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.SUBMISSION_NOT_FOUND));
+        AssignmentInfo assignment = assignmentQueryService.getInfo(
+                problemQueryService.getJudgeInfo(s.getProblemId()).assignmentId());
+        courseService.checkAccess(assignment.courseId(), professor);
+
+        boolean logged = assignment.activityLogged();
+        SubmissionActivity a = logged ? s.getActivity() : null;
+        return new SubmissionActivityResponse(
+                s.getId(),
+                s.getProblemId(),
+                s.getStudentId(),
+                logged,
+                a == null ? null : new SubmissionActivityResponse.Activity(
+                        LocalDateTime.ofInstant(a.openedAt(), SEOUL), a.activeMs(), a.insertedChars(),
+                        a.deletedChars(), a.maxInsertChars(), a.pasteAttempts(), a.pastedChars(),
+                        a.finalCodeLength()),
+                logged ? suspicionLabeler.label(s.getCode(), a) : List.of(),
+                null);                      // pytest 채점(SUB-05) 전이라 변조 의심은 자리만 둔다
+    }
+
     /** 점수 조정. 마감이 지났고 채점이 끝난(DONE) 제출만 받는다. 조정마다 이력이 한 행 쌓인다. */
     @Transactional
     public ScoreAdjustResponse adjustScore(AuthUser professor, long submissionId, ScoreAdjustRequest request) {
@@ -132,12 +167,14 @@ public class ProfessorSubmissionService {
         return new ScoreAdjustResponse(s.getId(), score.getAutoScore(), score.getFinalScore());
     }
 
-    private static ProfessorSubmissionsResponse.Latest toLatest(StudentLatestSubmission s, int totalCount) {
+    private static ProfessorSubmissionsResponse.Latest toLatest(StudentLatestSubmission s, int totalCount,
+                                                              Map<Long, List<SuspicionLabel>> labels) {
         if (s == null) {
             return null;
         }
-        // 과정 기록 수집(PROC-04)과 pytest 채점(SUB-05) 전이라 의심 라벨과 변조 의심은 자리만 둔다.
+        // pytest 채점(SUB-05) 전이라 변조 의심은 자리만 둔다.
         return new ProfessorSubmissionsResponse.Latest(s.id(), s.status(), s.verdict(), s.passedCount(), totalCount,
-                LocalDateTime.ofInstant(s.submittedAt(), SEOUL), s.autoScore(), s.finalScore(), List.of(), null);
+                LocalDateTime.ofInstant(s.submittedAt(), SEOUL), s.autoScore(), s.finalScore(),
+                labels.getOrDefault(s.id(), List.of()), null);
     }
 }

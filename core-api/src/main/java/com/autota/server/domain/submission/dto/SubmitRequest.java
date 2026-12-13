@@ -20,8 +20,9 @@ public record SubmitRequest(
         @NotBlank(message = "코드는 필수입니다")
         String code,
         // 과정 기록 때문에 제출을 놓치게 하지 않으려고 형식을 정하지 않고 받는다. 값 하나가 틀려도 본문 전체가 거부되지 않는다.
-        @Schema(description = "과정 기록(선택). 과정 기록 수집을 켠 과제에서 보낸다. 여덟 값이 모두 있어야 하고 숫자는 0 이상이다. "
-                + "없거나 읽을 수 없으면 버리고 제출은 받는다")
+        @Schema(implementation = SubmissionActivityResponse.Activity.class,
+                description = "과정 기록(선택). 과정 기록 수집을 켠 과제에서 보낸다. 여덟 값이 모두 있어야 하고 숫자는 0 이상이다. "
+                        + "없거나 읽을 수 없으면 버리고 제출은 받는다")
         JsonNode activity
 ) {
     private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
