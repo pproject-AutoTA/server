@@ -58,6 +58,10 @@ public class Submission {
     /** DONE이면 워커가 채점을 끝낸 시각(JudgeResult.judgedAt), FAILED면 실패를 반영한 시각. */
     private Instant judgedAt;
 
+    /** 과정 기록(PROC-04). 수집을 켠 과제에서 브라우저가 읽을 수 있는 값을 보냈을 때만 있다. */
+    @Embedded
+    private SubmissionActivity activity;
+
     private Submission(Long problemId, Long studentId, String code, Instant submittedAt) {
         this.problemId = problemId;
         this.studentId = studentId;
@@ -68,6 +72,11 @@ public class Submission {
 
     public static Submission create(Long problemId, Long studentId, String code) {
         return new Submission(problemId, studentId, code, Instant.now());
+    }
+
+    /** 과정 기록을 붙인다. 저장하기 전에 부른다. */
+    public void attachActivity(SubmissionActivity activity) {
+        this.activity = activity;
     }
 
     /** 워커가 채점 컨테이너를 띄우기 직전에 알려 온다(JudgeStarted). */

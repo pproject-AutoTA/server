@@ -11,6 +11,7 @@ import com.autota.server.domain.submission.dto.MySubmissionsResponse;
 import com.autota.server.domain.submission.dto.SubmissionSummary;
 import com.autota.server.domain.submission.dto.SubmitResponse;
 import com.autota.server.domain.submission.entity.Submission;
+import com.autota.server.domain.submission.entity.SubmissionActivity;
 import com.autota.server.domain.submission.entity.SubmissionCaseResult;
 import com.autota.server.domain.submission.entity.SubmissionStatus;
 import com.autota.server.domain.submission.messaging.JudgePublisher;
@@ -121,11 +122,12 @@ public class StudentSubmissionService {
 
     /**
      * 코드 제출. 저장하고 채점 요청을 큐에 넣은 뒤 바로 돌아온다(채점 결과는 result.queue로 온다).
+     * activity는 요청에서 읽어 낸 과정 기록이고, 없거나 읽지 못했으면 null이다. 채점 요청에는 싣지 않는다.
      *
      * @Transactional을 붙이지 않는다. save()가 끝나면 바로 커밋되어야, 워커가 메시지를 받았을 때
      * 제출 행이 DB에 있다.
      */
-    public SubmitResponse submit(AuthUser user, long problemId, String code) {
+    public SubmitResponse submit(AuthUser user, long problemId, String code, SubmissionActivity activity) {
         if (code.getBytes(StandardCharsets.UTF_8).length > MAX_CODE_BYTES) {
             throw new BusinessException(ErrorCode.CODE_TOO_LARGE);
         }
@@ -155,6 +157,10 @@ public class StudentSubmissionService {
                     });
         }
 
+        // 수집을 켜지 않은 과제에 온 과정 기록은 버린다. 켠 과제인데 기록이 없으면 조회 때 NO_LOG가 붙는다.
+        if (assignment.activityLogged()) {
+            submission.attachActivity(activity);
+        }
         submissionRepository.save(submission);
 
         try {
