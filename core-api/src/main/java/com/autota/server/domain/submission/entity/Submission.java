@@ -55,7 +55,7 @@ public class Submission {
     @Column(nullable = false)
     private Instant submittedAt;
 
-    /** 결과 반영 시각. DONE·FAILED에서 채운다. */
+    /** DONE이면 워커가 채점을 끝낸 시각(JudgeResult.judgedAt), FAILED면 실패를 반영한 시각. */
     private Instant judgedAt;
 
     private Submission(Long problemId, Long studentId, String code, Instant submittedAt) {
@@ -68,6 +68,23 @@ public class Submission {
 
     public static Submission create(Long problemId, Long studentId, String code) {
         return new Submission(problemId, studentId, code, Instant.now());
+    }
+
+    /** 워커가 채점 컨테이너를 띄우기 직전에 알려 온다(JudgeStarted). */
+    public void markRunning() {
+        this.status = SubmissionStatus.RUNNING;
+    }
+
+    /** 채점 결과 반영(JudgeResult DONE). 시간·메모리는 케이스 중 최댓값이고, 모든 케이스가 SKIPPED면 null이다. */
+    public void markDone(Verdict verdict, Integer cpuTimeMs, Integer memoryKb, int passedCount,
+                         int hiddenPassedCount, Instant judgedAt) {
+        this.status = SubmissionStatus.DONE;
+        this.verdict = verdict;
+        this.cpuTimeMs = cpuTimeMs;
+        this.memoryKb = memoryKb;
+        this.passedCount = passedCount;
+        this.hiddenPassedCount = hiddenPassedCount;
+        this.judgedAt = judgedAt;
     }
 
     /** 채점 시스템 실패. 재제출 금지 문제라도 다시 낼 수 있게 된다. */
