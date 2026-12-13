@@ -129,7 +129,7 @@ erDiagram
         bigint submission_id FK
         numeric auto_score
         numeric final_score
-        varchar status "PROVISIONAL·FINAL"
+        varchar status "S3. PROVISIONAL·FINAL"
     }
     score_adjustments {
         bigint id PK
@@ -276,7 +276,7 @@ Must의 문제 등록 API에는 그룹 입력이 없다. 등록 시 그룹 1개(
 | passed_count | int | NULL | 통과 케이스 수. 목록 화면용 요약값 |
 | hidden_passed_count | int | NULL | 비공개 케이스 통과 수 |
 | submitted_at | timestamptz | NOT NULL | |
-| judged_at | timestamptz | NULL | 결과 반영 시각. `DONE`·`FAILED`에서 채운다 |
+| judged_at | timestamptz | NULL | `DONE`이면 워커가 채점을 끝낸 시각(`JudgeResult.judgedAt`), `FAILED`면 core-api가 실패를 반영한 시각 |
 
 인덱스 `(problem_id, student_id, submitted_at DESC)`. 제출 이력(RES-01)과 "성적 대상 = 마지막 제출" 조회가 이 인덱스를 탄다. 성적 대상 여부는 컬럼으로 두지 않고 최신 행으로 계산한다 **(미정: 조회가 복잡하면 `is_latest` 컬럼 추가)**.
 
@@ -308,7 +308,7 @@ FLAG는 `verdict` 값이 아니다. 기획서대로 판정과 분리해 `lint_re
 | reason | text | NOT NULL | `JudgeResult.error`의 `code: message`. dead letter 경로면 `delivery_limit`. 학생 코드의 RE는 제외 |
 | failed_at | timestamptz | NOT NULL | 최종 실패 시각 |
 
-ADMIN-02 응답(`submissionId, problemId, failedAt, reason, retryCount`)과 1:1이라 집계가 필요 없다. 시도별 이력이 필요해지면 행을 시도마다 두고 API에서 집계한다. SUB-02 규칙대로 3회 재시도 후 `submissions.status = FAILED`가 되면서 이 행이 생긴다. 경로는 둘이다. judge-worker가 4회째 시도에서 `JudgeResult status=FAILED`를 보내면 core-api가 `error`를 `reason`에, `attempt - 1`을 `retry_count`에 적는다. 워커가 죽어 브로커 `delivery-limit`에 걸리면 core-api의 `judge.dlq` 소비자가 `reason = delivery_limit`, `retry_count = x-delivery-count`로 적는다(`contracts/README.md`).
+ADMIN-02 응답(`submissionId, problemId, failedAt, reason, retryCount`)과 1:1이라 집계가 필요 없다. 시도별 이력이 필요해지면 행을 시도마다 두고 API에서 집계한다. SUB-02 규칙대로 3회 재시도 후 `submissions.status = FAILED`가 되면서 이 행이 생긴다. 경로는 둘이다. judge-worker가 4회째 시도에서 `JudgeResult status=FAILED`를 보내면 core-api가 `error`를 `reason`에, `attempt - 1`을 `retry_count`에 적는다. 워커가 죽어 브로커 `delivery-limit`에 걸리면 core-api의 `judge.dlq` 소비자가 `reason`에 `x-first-death-reason`(`delivery_limit`)을, `retry_count`에 `x-delivery-count - 1`을 적는다(`contracts/README.md`). 전달 4회가 재시도 3회라 워커 경로의 `attempt - 1`과 같은 기준이고, 헤더가 없으면 0이다. 실패로 남은 제출에 `JudgeResult status=DONE`이 뒤늦게 오면 `DONE`으로 덮어쓰면서 이 행을 지운다.
 
 ## 4. Should 테이블
 
@@ -332,8 +332,12 @@ ADMIN-02 응답(`submissionId, problemId, failedAt, reason, retryCount`)과 1:1�
 
 | 테이블 | 컬럼 | 비고 |
 | --- | --- | --- |
-| scores | id, submission_id FK RESTRICT UNIQUE, auto_score, final_score, status, finalized_by FK users, finalized_at | 성적 대상 제출당 하나. `status`: `PROVISIONAL` `FINAL`. 공개 시 미확정은 `auto_score`로 확정 |
-| score_adjustments | id, score_id FK RESTRICT, before_score, after_score, reason NOT NULL, adjusted_by FK users, adjusted_at | 조정마다 한 행. 공개 뒤 수정도 여기 남는다 |
+| scores | id, submission_id FK RESTRICT UNIQUE, auto_score, final_score, status, finalized_by FK users, finalized_at | `DONE`이 된 제출마다 한 행. 성적에는 학생의 마지막 제출의 행을 쓴다. `final_score`는 조정 전에는 NULL이고 그때 성적은 `auto_score`다. `status`: `PROVISIONAL` `FINAL`. 공개 시 미확정은 `auto_score`로 확정 |
+| score_adjustments | id, score_id FK RESTRICT, before_score, after_score, reason NOT NULL, adjusted_by FK users, adjusted_at | 조정마다 한 행. `before_score`는 조정 직전에 성적으로 쓰이던 값(첫 조정이면 `auto_score`). 공개 뒤 수정도 여기 남는다 |
+
+제출 검토(RES-03)와 점수 조정(RES-04)을 먼저 구현하면서 `scores`는 `id, submission_id, auto_score, final_score`만, `score_adjustments`는 전부 만들었다. `status`·`finalized_by`·`finalized_at`은 확정·공개(S3) 때 더한다.
+
+`scores` 행은 `JudgeResult status=DONE`을 반영하는 트랜잭션에서 만든다. `auto_score = 100 × 통과 케이스 수 / 전체 케이스 수`(소수 둘째 자리 반올림)다. 문제마다 그룹이 1개(배점 100, `RATIO`)인 동안의 계산이고, 그룹 배점(S2)이 생기면 그룹별 합산으로 바꾼다. 조정은 마감이 지난 `DONE` 제출만 받는다. 마감 전에는 재제출로 성적 대상이 바뀔 수 있고, `FAILED`인 제출에는 `scores` 행이 없다.
 
 점수는 과제가 아니라 **문제(제출) 단위**로 저장하고 과제 점수는 합산한다. RES-04의 API가 `PATCH /professor/submissions/{id}/score`라 이 단위가 맞다. C1(지각 제출)을 켜면 조정 뒤에 새 제출이 들어와 성적 대상이 바뀔 수 있다. 그때 조정을 어떻게 옮길지는 C1 착수 때 정한다.
 
@@ -347,7 +351,7 @@ ADMIN-02 응답(`submissionId, problemId, failedAt, reason, retryCount`)과 1:1�
 
 | 결과 | 멱등 수단 |
 | --- | --- |
-| JudgeResult | `submissions.judged_at IS NULL`인 행만 갱신. 케이스 결과는 `UNIQUE (submission_id, testcase_id)`로 중복 삽입 거부 |
+| JudgeResult | 제출 행을 잠그고(`SELECT … FOR UPDATE`) `status`를 본다. `DONE`은 `status`가 `DONE`이 아닐 때만, `FAILED`는 `PENDING`·`RUNNING`일 때만 반영한다(`contracts/README.md`의 멱등 규칙 표). 케이스 결과는 `UNIQUE (submission_id, testcase_id)`, 점수는 `scores.submission_id UNIQUE`로 중복 삽입 거부 |
 | 채점 실패 | `judge_failures.submission_id UNIQUE` |
 | LintResult | `lint_results.submission_id UNIQUE` |
 
@@ -356,7 +360,7 @@ ADMIN-02 응답(`submissionId, problemId, failedAt, reason, retryCount`)과 1:1�
 | 기능 | 조회 | 인덱스 |
 | --- | --- | --- |
 | PROB-03 학생 문제 목록 | 문제마다 내 최신 제출의 판정·통과 수 | `submissions (problem_id, student_id, submitted_at DESC)` |
-| RES-03 채점 검토 | 과제의 학생별 최신 제출 (미제출도 행으로) | 위 인덱스 + `enrollments (course_id)` |
+| RES-03 채점 검토 | 문제의 학생별 최신 제출과 점수 (미제출도 행으로) | 위 인덱스 + `enrollments (course_id)` + `scores.submission_id UNIQUE` |
 | COURSE-02 수업 참여 | 참여 코드로 수업 찾기 | `courses.join_code UNIQUE` |
 | ADMIN-01 `todayJudged`, `avgJudgeTimeMs` | 오늘 `judged_at` 건수, 최근 1시간 `judged_at - submitted_at` 평균 | `submissions (judged_at)` |
 | ADMIN-02 실패 이력 | 최신순, 페이지 | `judge_failures (failed_at DESC)` |
