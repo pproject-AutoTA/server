@@ -31,7 +31,8 @@ public class AssignmentQueryService {
     @Transactional(readOnly = true)
     public AssignmentInfo getInfo(Long assignmentId) {
         return assignmentRepository.findById(assignmentId)
-                .map(a -> new AssignmentInfo(a.getCourseId(), LocalDateTime.ofInstant(a.getDueAt(), SEOUL)))
+                .map(a -> new AssignmentInfo(a.getCourseId(), LocalDateTime.ofInstant(a.getDueAt(), SEOUL),
+                        a.isFullscreenRequired(), a.isPasteBlocked(), a.isActivityLogged()))
                 .orElseThrow(() -> new BusinessException(ErrorCode.ASSIGNMENT_NOT_FOUND));
     }
 }

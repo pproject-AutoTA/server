@@ -12,6 +12,12 @@ public record ProfessorAssignmentResponse(
     String title,
     @Schema(example = "2026-12-20T23:59:00")
     LocalDateTime dueAt,
+    @Schema(description = "전체화면 필수", example = "false")
+    boolean fullscreenRequired,
+    @Schema(description = "붙여넣기 차단", example = "false")
+    boolean pasteBlocked,
+    @Schema(description = "과정 기록 수집", example = "false")
+    boolean activityLogged,
     @Schema(description = "과제에 등록된 문제 수", example = "0")
     int problemCount
 ) {
