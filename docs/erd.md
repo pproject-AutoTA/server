@@ -283,10 +283,31 @@ Must의 문제 등록 API에는 그룹 입력이 없다. 등록 시 그룹 1개(
 | hidden_passed_count | int | NULL | 비공개 케이스 통과 수 |
 | submitted_at | timestamptz | NOT NULL | |
 | judged_at | timestamptz | NULL | `DONE`이면 워커가 채점을 끝낸 시각(`JudgeResult.judgedAt`), `FAILED`면 core-api가 실패를 반영한 시각 |
+| activity_opened_at | timestamptz | NULL | S6(PROC-04). 과정 기록. 문제를 연 시각. 학생 기기의 시계 기준 |
+| activity_active_ms | bigint | NULL | 과정 기록. 입력이 있었던 시간 합(ms) |
+| activity_inserted_chars | int | NULL | 과정 기록. 타이핑으로 넣은 글자 수 |
+| activity_deleted_chars | int | NULL | 과정 기록. 지운 글자 수 |
+| activity_max_insert_chars | int | NULL | 과정 기록. 한 번의 입력으로 들어온 최대 글자 수 |
+| activity_paste_attempts | int | NULL | 과정 기록. 붙여넣기·끌어다 놓기 시도 횟수 |
+| activity_pasted_chars | int | NULL | 과정 기록. 붙여넣기로 실제 들어간 글자 수 |
+| activity_final_code_length | int | NULL | 과정 기록. 브라우저가 센 `code`의 글자 수 |
 
 인덱스 `(problem_id, student_id, submitted_at DESC)`. 제출 이력(RES-01)과 "성적 대상 = 마지막 제출" 조회가 이 인덱스를 탄다. 성적 대상 여부는 컬럼으로 두지 않고 최신 행으로 계산한다 **(미정: 조회가 복잡하면 `is_latest` 컬럼 추가)**.
 
 `RUNNING`은 judge-worker가 채점 컨테이너를 띄우기 직전 `result.queue`로 보내는 `JudgeStarted`로 바꾼다. `PENDING`일 때만 전이하고, 늦게 오면 무시한다. 상태 전이 규칙 전체는 `contracts/README.md`의 멱등 표를 따른다.
+
+`activity_*` 여덟 컬럼은 제출 요청의 `activity`(PROC-04)다. 제출 하나에 한 묶음이고 제출과 같이 저장해야 해서 테이블을 따로 두지 않았다. 과제의 `activity_logged`가 켜져 있고 요청의 여덟 값을 모두 읽을 수 있을 때만 채운다. 그 밖에는 여덟 컬럼이 모두 NULL이다. 값이 빠졌거나 형식이 틀려도 제출은 받고 기록만 버린다. 학생 브라우저가 보고한 값이라 판정과 점수에 쓰지 않고, 채점 요청 메시지에도 싣지 않는다.
+
+의심 라벨(PROC-05)은 저장하지 않고, 조회(PROC-06, RES-03)할 때 `code`와 `activity_*`로 계산한다. 임계값이 샘플 제출로 정하기 전의 임시값이라, 저장해 두면 값을 바꿀 때마다 다시 계산해야 하기 때문이다. 임계값은 `application.yml`의 `suspicion.*`에 있다. 과제의 `activity_logged`가 꺼져 있으면 라벨을 붙이지 않는다.
+
+| 라벨 | 붙는 조건 |
+| --- | --- |
+| `NO_LOG` | 기록이 없다(여덟 컬럼이 NULL). 또는 `activity_final_code_length`가 `code`의 글자 수와 다르다. 줄바꿈을 `\n`으로 맞춘 글자 수와 같으면 맞는 것으로 본다 |
+| `BULK_INSERT` | `activity_max_insert_chars`나 `activity_pasted_chars`가 코드 글자 수의 `bulk-insert-ratio` 이상 |
+| `LOW_EDIT` | `activity_deleted_chars`와, `activity_inserted_chars`와 코드 글자 수의 차이가 모두 코드 글자 수의 `low-edit-ratio` 이하 |
+| `TOO_FAST` | 코드 글자 수를 `activity_active_ms`로 나눈 속도가 분당 `too-fast-chars-per-minute`자 초과 |
+
+화면 이탈 라벨(`AWAY`)과 테스트 변조 의심(`tamperSuspected`)은 아직 없다.
 
 FLAG는 `verdict` 값이 아니다. 기획서대로 판정과 분리해 `lint_results.flagged`에 둔다. 역할 분담 문서의 Verdict 목록에는 FLAG가 들어 있어 contracts 정의 때 맞춘다.
 
