@@ -62,6 +62,9 @@ public class AssignmentService {
                         assignment.getId(),
                         assignment.getTitle(),
                         LocalDateTime.ofInstant(assignment.getDueAt(), SEOUL),
+                        assignment.isFullscreenRequired(),
+                        assignment.isPasteBlocked(),
+                        assignment.isActivityLogged(),
                         studentCount,
                         problemsByAssignment.getOrDefault(assignment.getId(), List.of())
                 ))
