@@ -27,16 +27,20 @@ public interface SubmissionRepository extends JpaRepository<Submission, Long> {
     /** 한 학생이 한 문제에 낸 마지막 제출. 재제출 금지 판정에 쓴다. */
     Optional<Submission> findFirstByProblemIdAndStudentIdOrderBySubmittedAtDescIdDesc(Long problemId, Long studentId);
 
-    /** cutoff 전에 내고 아직 PENDING인 제출을 FAILED로 돌린다. 바꾼 행 수를 돌려준다. */
+    /**
+     * cutoff 전에 내고 아직 끝나지 않은(PENDING·RUNNING) 제출을 FAILED로 돌린다. 바꾼 행 수를 돌려준다.
+     * 실제 결과가 뒤늦게 오면 FAILED를 DONE으로 덮어쓴다(JudgeResultService).
+     */
     @Transactional
     @Modifying
     @Query("update Submission s "
             + "set s.status = com.autota.server.domain.submission.entity.SubmissionStatus.FAILED, s.judgedAt = :now "
             + "where s.problemId = :problemId and s.studentId = :studentId "
-            + "and s.status = com.autota.server.domain.submission.entity.SubmissionStatus.PENDING "
+            + "and s.status in (com.autota.server.domain.submission.entity.SubmissionStatus.PENDING, "
+            + "com.autota.server.domain.submission.entity.SubmissionStatus.RUNNING) "
             + "and s.submittedAt < :cutoff")
-    int failStalePending(@Param("problemId") Long problemId, @Param("studentId") Long studentId,
-                         @Param("cutoff") Instant cutoff, @Param("now") Instant now);
+    int failStaleUnfinished(@Param("problemId") Long problemId, @Param("studentId") Long studentId,
+                            @Param("cutoff") Instant cutoff, @Param("now") Instant now);
 
     /** 한 학생이 한 문제에 낸 제출 이력. 최신순이라 첫 행이 성적 대상(마지막 제출)이다. */
     @Query("select new com.autota.server.domain.submission.dto.SubmissionSummary("

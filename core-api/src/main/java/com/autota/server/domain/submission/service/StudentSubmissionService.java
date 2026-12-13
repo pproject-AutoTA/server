@@ -39,8 +39,8 @@ import java.util.stream.Collectors;
 public class StudentSubmissionService {
     private static final int MAX_CODE_BYTES = 65536;
     private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
-    /** 이보다 오래 PENDING이면 채점 요청이 큐에 들어가지 못한 것으로 본다. */
-    private static final Duration STALE_PENDING = Duration.ofMinutes(30);
+    /** 낸 지 이보다 오래됐는데 끝나지 않았으면(PENDING·RUNNING) 채점 요청이나 결과를 잃은 것으로 본다. */
+    private static final Duration STALE_AFTER = Duration.ofMinutes(30);
 
     private final SubmissionRepository submissionRepository;
     private final SubmissionCaseResultRepository caseResultRepository;
@@ -142,10 +142,11 @@ public class StudentSubmissionService {
             throw new BusinessException(ErrorCode.DEADLINE_PASSED);
         }
 
-        // 발행 실패를 FAILED로 돌리지 못한 채(DB 장애, 프로세스 종료) PENDING에 남은 제출을 여기서 푼다.
+        // 발행 실패를 FAILED로 돌리지 못한 채(DB 장애, 프로세스 종료) PENDING에 남은 제출과,
+        // 채점은 시작됐는데 결과가 반영되지 못해 RUNNING에 남은 제출을 여기서 푼다.
         // shortcut: 큐가 30분 넘게 밀리면 채점 중인 제출도 FAILED가 된다, 그만큼 밀리기 시작하면 재발행 배치로 바꾼다
         Instant submittedAt = submission.getSubmittedAt();
-        submissionRepository.failStalePending(problemId, user.id(), submittedAt.minus(STALE_PENDING), submittedAt);
+        submissionRepository.failStaleUnfinished(problemId, user.id(), submittedAt.minus(STALE_AFTER), submittedAt);
 
         // 직전 제출이 FAILED(채점 시스템 실패)면 재제출 금지 문제라도 받는다.
         // shortcut: 동시에 두 번 누르면 둘 다 통과할 수 있다, 실제로 생기면 DB 제약이나 잠금으로 막는다
@@ -170,7 +171,7 @@ public class StudentSubmissionService {
                             .map(t -> new JudgeRequest.Testcase(t.no(), t.input(), t.expectedOutput())).toList(),
                     Instant.now()));
         } catch (RuntimeException e) {
-            // PENDING으로 두면 재제출 금지 문제에서 학생이 막힌다. 이 저장마저 실패하면 다음 제출 때 failStalePending이 푼다.
+            // PENDING으로 두면 재제출 금지 문제에서 학생이 막힌다. 이 저장마저 실패하면 다음 제출 때 failStaleUnfinished가 푼다.
             submission.markFailed();
             submissionRepository.save(submission);
             throw e;
