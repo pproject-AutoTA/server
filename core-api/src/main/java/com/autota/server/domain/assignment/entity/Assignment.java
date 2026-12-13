@@ -4,6 +4,7 @@ import jakarta.persistence.*;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import org.hibernate.annotations.ColumnDefault;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -36,13 +37,19 @@ public class Assignment {
     /** S3. 이 시각 이후 학생에게 점수를 공개한다. Must에서는 항상 null. */
     private Instant scoreReleaseAt;
 
-    /** PROC-01 응시 제한. 기본은 모두 꺼짐. 제출이 생긴 뒤에는 바꿀 수 없다(수정 API 없음). */
+    /**
+     * PROC-01 응시 제한. 기본은 모두 꺼짐. 제출이 생긴 뒤에는 바꿀 수 없다(수정 API 없음).
+     * DB 기본값이 없으면 과제가 이미 있는 테이블에 NOT NULL 컬럼을 추가하지 못한다(ddl-auto: update).
+     */
+    @ColumnDefault("false")
     @Column(nullable = false)
     private boolean fullscreenRequired;
 
+    @ColumnDefault("false")
     @Column(nullable = false)
     private boolean pasteBlocked;
 
+    @ColumnDefault("false")
     @Column(nullable = false)
     private boolean activityLogged;
 
