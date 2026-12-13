@@ -1,6 +1,7 @@
 package com.autota.server.domain.submission.repository;
 
 import com.autota.server.domain.submission.dto.LatestSubmission;
+import com.autota.server.domain.submission.dto.StudentLatestSubmission;
 import com.autota.server.domain.submission.dto.SubmissionSummary;
 import com.autota.server.domain.submission.entity.Submission;
 import com.autota.server.domain.submission.entity.SubmissionStatus;
@@ -59,6 +60,14 @@ public interface SubmissionRepository extends JpaRepository<Submission, Long> {
             + "where m.studentId = :studentId and m.problemId in :problemIds group by m.problemId)")
     List<LatestSubmission> findLatestByProblemIds(@Param("studentId") Long studentId,
                                                   @Param("problemIds") Collection<Long> problemIds);
+
+    /** 한 문제에 학생마다 낸 마지막 제출과 그 점수. 제출이 없는 학생은 행이 없다. code는 읽지 않는다. */
+    @Query("select new com.autota.server.domain.submission.dto.StudentLatestSubmission("
+            + "s.studentId, s.id, s.status, s.verdict, s.passedCount, s.submittedAt, sc.autoScore) "
+            + "from Submission s left join Score sc on sc.submission = s "
+            + "where s.id in (select max(m.id) from Submission m "
+            + "where m.problemId = :problemId group by m.studentId)")
+    List<StudentLatestSubmission> findLatestByProblemId(@Param("problemId") Long problemId);
 
     /** since 이후에 그 상태로 끝난 제출 수. */
     long countByStatusAndJudgedAtGreaterThanEqual(SubmissionStatus status, Instant since);

@@ -1,0 +1,45 @@
+package com.autota.server.domain.submission.controller;
+
+import com.autota.server.domain.auth.jwt.AuthUser;
+import com.autota.server.domain.submission.dto.ProfessorSubmissionDetailResponse;
+import com.autota.server.domain.submission.dto.ProfessorSubmissionsResponse;
+import com.autota.server.domain.submission.service.ProfessorSubmissionService;
+import com.autota.server.global.common.ApiResponse;
+import com.autota.server.global.exception.ErrorCode;
+import com.autota.server.global.swagger.ApiException;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import lombok.RequiredArgsConstructor;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.util.List;
+
+@Tag(name = "제출")
+@RestController
+@RequiredArgsConstructor
+@RequestMapping("/api/v1/professor")
+public class ProfessorSubmissionController {
+    private final ProfessorSubmissionService professorSubmissionService;
+
+    /**
+     * 제출 검토 목록. 수업에 참여한 학생마다 한 행이 학번순으로 나온다.
+     * 학생이 이 문제에 낸 마지막 제출(성적 대상)과 자동 점수를 싣고, 제출하지 않은 학생은 submission이 null이다.
+     */
+    @ApiException({ErrorCode.COURSE_FORBIDDEN, ErrorCode.PROBLEM_NOT_FOUND})
+    @GetMapping("/problems/{problemId}/submissions")
+    public ApiResponse<List<ProfessorSubmissionsResponse>> getSubmissions(@AuthenticationPrincipal AuthUser user,
+                                                                          @PathVariable("problemId") long problemId) {
+        return ApiResponse.ok(professorSubmissionService.getSubmissions(user, problemId));
+    }
+
+    /** 제출 상세(교수). 학생이 낸 코드와 케이스별 결과가 나온다. 마감 전에도 비공개 테스트케이스까지 나온다. */
+    @ApiException({ErrorCode.COURSE_FORBIDDEN, ErrorCode.SUBMISSION_NOT_FOUND})
+    @GetMapping("/submissions/{submissionId}")
+    public ApiResponse<ProfessorSubmissionDetailResponse> getSubmission(@AuthenticationPrincipal AuthUser user,
+                                                                        @PathVariable("submissionId") long submissionId) {
+        return ApiResponse.ok(professorSubmissionService.getSubmission(user, submissionId));
+    }
+}
