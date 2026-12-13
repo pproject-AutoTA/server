@@ -15,6 +15,8 @@ spring:
     port: 5672
     username: guest
     password: guest
+    # 기본값(60초)이면 브로커가 응답하지 않을 때 리스너 기동이 스타트업 프로브(150초)를 넘겨 Pod가 뜨지 못한다.
+    connection-timeout: 5s
     # 채점 요청이 큐에 들어갔는지 확인받는다(JudgePublisher). 큐가 없어 버려지는 경우도 돌려받는다.
     publisher-confirm-type: correlated
     publisher-returns: true
