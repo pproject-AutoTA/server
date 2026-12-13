@@ -15,7 +15,6 @@ import com.autota.server.domain.submission.dto.StudentLatestSubmission;
 import com.autota.server.domain.submission.entity.Score;
 import com.autota.server.domain.submission.entity.Submission;
 import com.autota.server.domain.submission.entity.SubmissionCaseResult;
-import com.autota.server.domain.submission.entity.SubmissionStatus;
 import com.autota.server.domain.submission.repository.ScoreAdjustmentRepository;
 import com.autota.server.domain.submission.repository.ScoreRepository;
 import com.autota.server.domain.submission.repository.SubmissionCaseResultRepository;
@@ -123,12 +122,12 @@ public class ProfessorSubmissionService {
         AssignmentInfo assignment = assignmentQueryService.getInfo(
                 problemQueryService.getJudgeInfo(s.getProblemId()).assignmentId());
         courseService.checkAccess(assignment.courseId(), professor);
-        // 점수는 DONE인 제출에만 있다. 마감 전에는 재제출로 성적 대상 제출이 바뀔 수 있어 받지 않는다.
-        if (s.getStatus() != SubmissionStatus.DONE || !LocalDateTime.now(SEOUL).isAfter(assignment.dueAt())) {
+        // 점수는 채점이 끝난(DONE) 제출에만 있다. 마감 전에는 재제출로 성적 대상 제출이 바뀔 수 있어 받지 않는다.
+        Score score = scoreRepository.findBySubmission(s).orElse(null);
+        if (score == null || !LocalDateTime.now(SEOUL).isAfter(assignment.dueAt())) {
             throw new BusinessException(ErrorCode.INVALID_INPUT);
         }
 
-        Score score = scoreRepository.findBySubmission(s).orElseThrow();
         adjustmentRepository.save(score.adjust(request.score(), request.reason(), professor.id()));
         return new ScoreAdjustResponse(s.getId(), score.getAutoScore(), score.getFinalScore());
     }
