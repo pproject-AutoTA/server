@@ -59,7 +59,8 @@ public class SecurityConfig {
                         // 나중에 같은 경로 아래 공통 API가 생겼을 때 교수가 막힌다.
                         .requestMatchers(HttpMethod.POST,
                                 "/api/v1/enrollments",
-                                "/api/v1/problems/*/submissions").hasRole(Role.STUDENT.name())
+                                "/api/v1/problems/*/submissions",
+                                "/api/v1/problems/*/away-events").hasRole(Role.STUDENT.name())
                         .requestMatchers(HttpMethod.GET,
                                 "/api/v1/problems/*",
                                 "/api/v1/problems/*/submissions/me",
