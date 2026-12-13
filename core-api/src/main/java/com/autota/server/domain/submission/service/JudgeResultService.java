@@ -3,12 +3,14 @@ package com.autota.server.domain.submission.service;
 import com.autota.server.domain.problem.dto.ProblemJudgeInfo;
 import com.autota.server.domain.problem.service.ProblemQueryService;
 import com.autota.server.domain.submission.entity.JudgeFailure;
+import com.autota.server.domain.submission.entity.Score;
 import com.autota.server.domain.submission.entity.Submission;
 import com.autota.server.domain.submission.entity.SubmissionCaseResult;
 import com.autota.server.domain.submission.entity.SubmissionStatus;
 import com.autota.server.domain.submission.entity.Verdict;
 import com.autota.server.domain.submission.messaging.JudgeResult;
 import com.autota.server.domain.submission.repository.JudgeFailureRepository;
+import com.autota.server.domain.submission.repository.ScoreRepository;
 import com.autota.server.domain.submission.repository.SubmissionCaseResultRepository;
 import com.autota.server.domain.submission.repository.SubmissionRepository;
 import lombok.RequiredArgsConstructor;
@@ -31,6 +33,7 @@ public class JudgeResultService {
     private final SubmissionRepository submissionRepository;
     private final SubmissionCaseResultRepository caseResultRepository;
     private final JudgeFailureRepository judgeFailureRepository;
+    private final ScoreRepository scoreRepository;
     private final ProblemQueryService problemQueryService;
 
     /** 채점 시작. PENDING일 때만 RUNNING으로 바꾼다. 결과보다 늦게 오면 무시된다. */
@@ -63,7 +66,10 @@ public class JudgeResultService {
                 });
     }
 
-    /** DONE이 아닐 때만 반영한다. FAILED 뒤에 와도 실제 결과가 있으니 덮어쓴다. DONE은 바뀌지 않는다. */
+    /**
+     * DONE이 아닐 때만 반영한다. FAILED 뒤에 와도 실제 결과가 있으니 덮어쓴다. DONE은 바뀌지 않는다.
+     * 자동 점수도 여기서 만든다. 점수 기준은 문제의 전체 케이스 수다.
+     */
     private void done(JudgeResult result) {
         Submission s = submissionRepository.findForUpdateById(result.submissionId()).orElse(null);
         if (s == null || s.getStatus() == SubmissionStatus.DONE) {
@@ -73,15 +79,17 @@ public class JudgeResultService {
         Map<Integer, ProblemJudgeInfo.Testcase> testcases = problemQueryService.getJudgeInfo(s.getProblemId())
                 .testcases().stream().collect(Collectors.toMap(ProblemJudgeInfo.Testcase::no, Function.identity()));
         List<JudgeResult.Case> cases = result.cases();
+        int passedCount = (int) cases.stream().filter(c -> c.verdict() == Verdict.AC).count();
 
         judgeFailureRepository.deleteBySubmission(s);
         s.markDone(result.verdict(),
                 max(cases, JudgeResult.Case::cpuTimeMs),
                 max(cases, JudgeResult.Case::memoryKb),
-                (int) cases.stream().filter(c -> c.verdict() == Verdict.AC).count(),
+                passedCount,
                 (int) cases.stream()
                         .filter(c -> c.verdict() == Verdict.AC && !testcases.get(c.no()).isPublic()).count(),
                 result.judgedAt());
+        scoreRepository.save(Score.create(s, passedCount, testcases.size()));
         caseResultRepository.saveAll(cases.stream()
                 .map(c -> SubmissionCaseResult.create(s, testcases.get(c.no()).id(), c.verdict(),
                         c.cpuTimeMs(), c.memoryKb(), c.actualOutput()))
