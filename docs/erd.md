@@ -335,7 +335,7 @@ FLAG는 `verdict` 값이 아니다. 기획서대로 판정과 분리해 `lint_re
 | reason | text | NOT NULL | `JudgeResult.error`의 `code: message`. dead letter 경로면 `delivery_limit`. 학생 코드의 RE는 제외 |
 | failed_at | timestamptz | NOT NULL | 최종 실패 시각 |
 
-ADMIN-02 응답(`submissionId, problemId, failedAt, reason, retryCount`)과 1:1이라 집계가 필요 없다. 시도별 이력이 필요해지면 행을 시도마다 두고 API에서 집계한다. SUB-02 규칙대로 3회 재시도 후 `submissions.status = FAILED`가 되면서 이 행이 생긴다. 경로는 둘이다. judge-worker가 4회째 시도에서 `JudgeResult status=FAILED`를 보내면 core-api가 `error`를 `reason`에, `attempt - 1`을 `retry_count`에 적는다. 워커가 죽어 브로커 `delivery-limit`에 걸리면 core-api의 `judge.dlq` 소비자가 `reason`에 `x-first-death-reason`(`delivery_limit`)을, `retry_count`에 `x-delivery-count - 1`을 적는다(`contracts/README.md`). 전달 4회가 재시도 3회라 워커 경로의 `attempt - 1`과 같은 기준이고, 헤더가 없으면 0이다. 실패로 남은 제출에 `JudgeResult status=DONE`이 뒤늦게 오면 `DONE`으로 덮어쓰면서 이 행을 지운다.
+ADMIN-02 응답(`submissionId, problemId, failedAt, reason, retryCount`)과 1:1이라 집계가 필요 없다. 시도별 이력이 필요해지면 행을 시도마다 두고 API에서 집계한다. SUB-02 규칙대로 3회 재시도 후 `submissions.status = FAILED`가 되면서 이 행이 생긴다. 경로는 둘이다. judge-worker가 4회째 시도에서 `JudgeResult status=FAILED`를 보내면 core-api가 `error`를 `reason`에, `attempt - 1`을 `retry_count`에 적는다. 워커가 죽어 브로커 `delivery-limit`에 걸리면 core-api의 `judge.dlq` 소비자가 `reason`에 `x-first-death-reason`(`delivery_limit`)을, `retry_count`에 `x-delivery-count - 1`을 적는다(`contracts/README.md`). 전달 4회가 재시도 3회라 워커 경로의 `attempt - 1`과 같은 기준이고, 헤더가 없으면 0이다. core-api가 반영하지 못해 `judge.dlq`로 되돌리면 같은 헤더가 더 오르므로 3을 넘는 값은 3으로 적는다. 실패로 남은 제출에 `JudgeResult status=DONE`이 뒤늦게 오면 `DONE`으로 덮어쓰면서 이 행을 지운다.
 
 ## 4. Should 테이블
 
