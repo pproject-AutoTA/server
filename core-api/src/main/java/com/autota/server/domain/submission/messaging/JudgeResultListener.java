@@ -23,6 +23,9 @@ import java.util.Objects;
 @Component
 @RequiredArgsConstructor
 public class JudgeResultListener {
+    /** judge.queue의 x-delivery-limit. 채점 재시도는 이보다 많을 수 없다. */
+    private static final int MAX_RETRIES = 3;
+
     private final JudgeResultService judgeResultService;
     private final ObjectMapper objectMapper;
 
@@ -69,6 +72,7 @@ public class JudgeResultListener {
         } catch (RuntimeException e) {
             // basic.nack는 delivery-count를 올리지 않아 한도가 걸리지 않는다. 반드시 reject를 쓴다.
             // shortcut: 장애가 재전달 한도보다 길면 결과가 result.dlq로 빠지고 제출이 RUNNING에 남는다, 실제로 생기면 result.dlq를 다시 넣는 절차를 만든다
+            // shortcut: judge.dlq는 dead letter 큐가 없어 전달 횟수가 기본 한도(20)를 넘으면 브로커가 버린다, infra에서 judge.dlq 한도를 없애면 지운다
             log.error("메시지를 반영하지 못해 큐로 돌려보낸다(type={})", type, e);
             channel.basicReject(tag, true);
         }
@@ -85,9 +89,10 @@ public class JudgeResultListener {
     /**
      * RabbitMQ 4.3은 한도를 넘겨 dead letter된 메시지에 x-delivery-count(실패한 전달 횟수)를 남긴다.
      * 재시도 횟수는 거기서 첫 전달을 뺀 값이다. 헤더가 없으면 알 수 없어 0으로 둔다.
+     * judge.dlq에서 되돌린 횟수도 같은 헤더에 더해지므로 채점 재시도 한도로 자른다.
      */
     private static int retryCount(MessageProperties properties) {
         Object count = properties.getHeader("x-delivery-count");
-        return count instanceof Number number ? (int) Math.max(number.longValue() - 1, 0) : 0;
+        return count instanceof Number number ? Math.clamp(number.longValue() - 1, 0, MAX_RETRIES) : 0;
     }
 }
