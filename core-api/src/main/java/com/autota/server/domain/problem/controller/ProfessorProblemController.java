@@ -1,9 +1,11 @@
 package com.autota.server.domain.problem.controller;
 
 import com.autota.server.domain.auth.jwt.AuthUser;
+import com.autota.server.domain.problem.dto.AwayEventsResponse;
 import com.autota.server.domain.problem.dto.ProblemCreateRequest;
 import com.autota.server.domain.problem.dto.ProblemCreateResponse;
 import com.autota.server.domain.problem.dto.ProfessorProblemResponse;
+import com.autota.server.domain.problem.service.AwayEventService;
 import com.autota.server.domain.problem.service.ProfessorProblemService;
 import com.autota.server.global.common.ApiResponse;
 import com.autota.server.global.exception.ErrorCode;
@@ -19,7 +21,10 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+
+import java.util.List;
 
 @Tag(name = "문제")
 @RestController
@@ -27,6 +32,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("api/v1/professor")
 public class ProfessorProblemController {
     private final ProfessorProblemService professorProblemService;
+    private final AwayEventService awayEventService;
 
     /** 문제 등록. 테스트케이스를 함께 보낸다. */
     @ApiSuccess(HttpStatus.CREATED)
@@ -44,5 +50,18 @@ public class ProfessorProblemController {
     public ApiResponse<ProfessorProblemResponse> getProblem(@AuthenticationPrincipal AuthUser authUser,
                                                             @PathVariable("problemId") long problemId) {
         return ApiResponse.ok(professorProblemService.getProblem(problemId, authUser));
+    }
+
+    /**
+     * 화면 이탈 기록 조회. 학생별로 묶어 학번순으로 나온다.
+     * 기록이 없는 학생은 나오지 않고, 제출하지 않은 학생의 기록도 나온다. studentId를 주면 그 학생 것만 나온다.
+     */
+    @ApiException({ErrorCode.PROBLEM_NOT_FOUND, ErrorCode.COURSE_FORBIDDEN})
+    @GetMapping("/problems/{problemId}/away-events")
+    public ApiResponse<List<AwayEventsResponse>> getAwayEvents(
+            @AuthenticationPrincipal AuthUser authUser,
+            @PathVariable("problemId") long problemId,
+            @RequestParam(name = "studentId", required = false) Long studentId) {
+        return ApiResponse.ok(awayEventService.getAwayEvents(problemId, studentId, authUser));
     }
 }

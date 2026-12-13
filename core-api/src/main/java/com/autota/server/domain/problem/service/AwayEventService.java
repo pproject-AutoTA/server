@@ -4,6 +4,7 @@ import com.autota.server.domain.assignment.dto.AssignmentInfo;
 import com.autota.server.domain.assignment.service.AssignmentQueryService;
 import com.autota.server.domain.auth.jwt.AuthUser;
 import com.autota.server.domain.course.service.CourseService;
+import com.autota.server.domain.problem.dto.AwayEventsResponse;
 import com.autota.server.domain.problem.entity.AwayEvent;
 import com.autota.server.domain.problem.entity.AwayEventType;
 import com.autota.server.domain.problem.entity.AwaySummary;
@@ -11,6 +12,8 @@ import com.autota.server.domain.problem.entity.Problem;
 import com.autota.server.domain.problem.repository.AwayEventRepository;
 import com.autota.server.domain.problem.repository.AwaySummaryRepository;
 import com.autota.server.domain.problem.repository.ProblemRepository;
+import com.autota.server.domain.user.dto.UserSummary;
+import com.autota.server.domain.user.service.UserService;
 import com.autota.server.global.exception.BusinessException;
 import com.autota.server.global.exception.ErrorCode;
 import lombok.RequiredArgsConstructor;
@@ -21,8 +24,11 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 
-/** 화면 이탈 기록(PROC-08). 기록은 제출에 묶지 않고 학생·문제 기준으로 쌓는다. */
+/** 화면 이탈 기록(PROC-08·06). 기록은 제출에 묶지 않고 학생·문제 기준으로 쌓는다. */
 @Service
 @RequiredArgsConstructor
 public class AwayEventService {
@@ -37,6 +43,7 @@ public class AwayEventService {
     private final AwaySummaryRepository summaryRepository;
     private final AssignmentQueryService assignmentQueryService;
     private final CourseService courseService;
+    private final UserService userService;
 
     /** 이탈·복귀 한 건을 받는다. 저장하지 않는 경우에도 그냥 끝낸다(저장 여부를 학생에게 알리지 않는다). */
     @Transactional
@@ -69,6 +76,49 @@ public class AwayEventService {
         if (eventRepository.countByProblemAndStudentIdAndTypeNot(problem, student.id(), AwayEventType.RETURN) < MAX_AWAYS) {
             eventRepository.save(AwayEvent.create(problem, student.id(), type, now));
         }
+    }
+
+    /** 문제의 기록을 학생별로 묶어 학번순으로 돌려준다. studentId를 주면 그 학생 것만. 기록이 없는 학생은 결과에 없다. */
+    @Transactional(readOnly = true)
+    public List<AwayEventsResponse> getAwayEvents(Long problemId, Long studentId, AuthUser professor) {
+        Problem problem = problemRepository.findById(problemId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.PROBLEM_NOT_FOUND));
+        // 남의 수업이면 COURSE-004
+        courseService.checkAccess(assignmentQueryService.getInfo(problem.getAssignmentId()).courseId(), professor);
+        List<AwayEvent> events = studentId == null
+                ? eventRepository.findByProblemOrderById(problem)
+                : eventRepository.findByProblemAndStudentIdOrderById(problem, studentId);
+        Map<Long, List<AwayEvent>> byStudent = events.stream().collect(Collectors.groupingBy(AwayEvent::getStudentId));
+        Map<Long, Instant> lastAwayAt = summaryRepository.findByProblem(problem).stream()
+                .filter(s -> s.getLastAwayAt() != null)
+                .collect(Collectors.toMap(AwaySummary::getStudentId, AwaySummary::getLastAwayAt));
+        return userService.findSummaries(byStudent.keySet()).stream() // 학번순
+                .map(student -> toResponse(student, byStudent.get(student.id()), lastAwayAt.get(student.id())))
+                .toList();
+    }
+
+    private static AwayEventsResponse toResponse(UserSummary student, List<AwayEvent> events, Instant lastAwayAt) {
+        int awayCount = 0;
+        int openAwayCount = 0;
+        long awayMs = 0;
+        for (int i = 0; i < events.size(); i++) {
+            if (events.get(i).getType() == AwayEventType.RETURN) {
+                continue;
+            }
+            awayCount++;
+            // 이탈의 길이는 바로 다음 기록이 복귀일 때만 안다. 복귀 없이 다음 이탈이 오거나 기록이 끝나면 열린 이탈이다.
+            if (i + 1 < events.size() && events.get(i + 1).getType() == AwayEventType.RETURN) {
+                awayMs += Duration.between(events.get(i).getOccurredAt(), events.get(i + 1).getOccurredAt()).toMillis();
+            } else {
+                openAwayCount++;
+            }
+        }
+        return new AwayEventsResponse(student.id(), student.name(), student.studentNo(),
+                awayCount, awayMs, openAwayCount, awayCount >= MAX_AWAYS,
+                lastAwayAt == null ? null : LocalDateTime.ofInstant(lastAwayAt, SEOUL),
+                events.stream()
+                        .map(e -> new AwayEventsResponse.Event(e.getType(), LocalDateTime.ofInstant(e.getOccurredAt(), SEOUL)))
+                        .toList());
     }
 
     /** 요약 행을 잠가 같은 학생·문제의 기록을 한 줄로 세운다. 겹쳐 들어와도 합치기와 상한이 깨지지 않는다. */

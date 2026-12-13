@@ -7,6 +7,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 
+import java.util.List;
 import java.util.Optional;
 
 public interface AwaySummaryRepository extends JpaRepository<AwaySummary, Long> {
@@ -14,4 +15,6 @@ public interface AwaySummaryRepository extends JpaRepository<AwaySummary, Long> 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select s from AwaySummary s where s.problem = :problem and s.studentId = :studentId")
     Optional<AwaySummary> findForUpdate(Problem problem, Long studentId);
+
+    List<AwaySummary> findByProblem(Problem problem);
 }
