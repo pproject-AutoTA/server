@@ -1,5 +1,6 @@
 package com.autota.server.domain.submission.service;
 
+import com.autota.server.domain.assignment.dto.AssignmentInfo;
 import com.autota.server.domain.assignment.service.AssignmentQueryService;
 import com.autota.server.domain.auth.jwt.AuthUser;
 import com.autota.server.domain.course.service.CourseService;
@@ -8,10 +9,14 @@ import com.autota.server.domain.problem.service.ProblemQueryService;
 import com.autota.server.domain.submission.dto.MySubmissionDetailResponse;
 import com.autota.server.domain.submission.dto.ProfessorSubmissionDetailResponse;
 import com.autota.server.domain.submission.dto.ProfessorSubmissionsResponse;
+import com.autota.server.domain.submission.dto.ScoreAdjustRequest;
+import com.autota.server.domain.submission.dto.ScoreAdjustResponse;
 import com.autota.server.domain.submission.dto.StudentLatestSubmission;
 import com.autota.server.domain.submission.entity.Score;
 import com.autota.server.domain.submission.entity.Submission;
 import com.autota.server.domain.submission.entity.SubmissionCaseResult;
+import com.autota.server.domain.submission.entity.SubmissionStatus;
+import com.autota.server.domain.submission.repository.ScoreAdjustmentRepository;
 import com.autota.server.domain.submission.repository.ScoreRepository;
 import com.autota.server.domain.submission.repository.SubmissionCaseResultRepository;
 import com.autota.server.domain.submission.repository.SubmissionRepository;
@@ -40,6 +45,7 @@ public class ProfessorSubmissionService {
     private final SubmissionRepository submissionRepository;
     private final SubmissionCaseResultRepository caseResultRepository;
     private final ScoreRepository scoreRepository;
+    private final ScoreAdjustmentRepository adjustmentRepository;
     private final ProblemQueryService problemQueryService;
     private final AssignmentQueryService assignmentQueryService;
     private final CourseService courseService;
@@ -82,6 +88,12 @@ public class ProfessorSubmissionService {
                 })
                 .toList();
         Optional<UserSummary> student = userService.findSummaries(List.of(s.getStudentId())).stream().findFirst();
+        Optional<Score> score = scoreRepository.findBySubmission(s);
+        List<ProfessorSubmissionDetailResponse.Adjustment> adjustments = score
+                .map(adjustmentRepository::findByScoreOrderByIdDesc).orElse(List.of()).stream()
+                .map(a -> new ProfessorSubmissionDetailResponse.Adjustment(a.getBeforeScore(), a.getAfterScore(),
+                        a.getReason(), LocalDateTime.ofInstant(a.getAdjustedAt(), SEOUL)))
+                .toList();
 
         return new ProfessorSubmissionDetailResponse(
                 s.getId(),
@@ -97,7 +109,28 @@ public class ProfessorSubmissionService {
                 s.getCpuTimeMs(),
                 s.getMemoryKb(),
                 testcases,
-                scoreRepository.findBySubmission(s).map(Score::getAutoScore).orElse(null));
+                score.map(Score::getAutoScore).orElse(null),
+                score.map(Score::getFinalScore).orElse(null),
+                adjustments);
+    }
+
+    /** 점수 조정. 마감이 지났고 채점이 끝난(DONE) 제출만 받는다. 조정마다 이력이 한 행 쌓인다. */
+    @Transactional
+    public ScoreAdjustResponse adjustScore(AuthUser professor, long submissionId, ScoreAdjustRequest request) {
+        // 같은 제출의 조정이 겹치면 이력의 조정 전 점수가 어긋나므로 제출 행을 잠근다.
+        Submission s = submissionRepository.findForUpdateById(submissionId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.SUBMISSION_NOT_FOUND));
+        AssignmentInfo assignment = assignmentQueryService.getInfo(
+                problemQueryService.getJudgeInfo(s.getProblemId()).assignmentId());
+        courseService.checkAccess(assignment.courseId(), professor);
+        // 점수는 DONE인 제출에만 있다. 마감 전에는 재제출로 성적 대상 제출이 바뀔 수 있어 받지 않는다.
+        if (s.getStatus() != SubmissionStatus.DONE || !LocalDateTime.now(SEOUL).isAfter(assignment.dueAt())) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT);
+        }
+
+        Score score = scoreRepository.findBySubmission(s).orElseThrow();
+        adjustmentRepository.save(score.adjust(request.score(), request.reason(), professor.id()));
+        return new ScoreAdjustResponse(s.getId(), score.getAutoScore(), score.getFinalScore());
     }
 
     private static ProfessorSubmissionsResponse.Latest toLatest(StudentLatestSubmission s, int totalCount) {
@@ -106,6 +139,6 @@ public class ProfessorSubmissionService {
         }
         // 과정 기록 수집(PROC-04)과 pytest 채점(SUB-05) 전이라 의심 라벨과 변조 의심은 자리만 둔다.
         return new ProfessorSubmissionsResponse.Latest(s.id(), s.status(), s.verdict(), s.passedCount(), totalCount,
-                LocalDateTime.ofInstant(s.submittedAt(), SEOUL), s.autoScore(), List.of(), null);
+                LocalDateTime.ofInstant(s.submittedAt(), SEOUL), s.autoScore(), s.finalScore(), List.of(), null);
     }
 }

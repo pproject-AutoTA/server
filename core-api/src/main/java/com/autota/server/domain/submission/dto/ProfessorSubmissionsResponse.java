@@ -35,6 +35,8 @@ public record ProfessorSubmissionsResponse(
             LocalDateTime submittedAt,
             @Schema(description = "자동 점수(100점 만점). 채점 전·FAILED면 null", example = "66.67")
             BigDecimal autoScore,
+            @Schema(description = "교수가 조정한 점수. 조정한 적이 없으면 null이고, 그때 성적은 autoScore다", example = "80.5")
+            BigDecimal finalScore,
             @Schema(description = "의심 라벨. 과정 기록 수집 전까지 항상 빈 배열")
             List<Object> suspicionLabels,
             @Schema(description = "테스트 변조 의심. pytest 채점 전까지 항상 null")

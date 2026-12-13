@@ -63,7 +63,7 @@ public interface SubmissionRepository extends JpaRepository<Submission, Long> {
 
     /** 한 문제에 학생마다 낸 마지막 제출과 그 점수. 제출이 없는 학생은 행이 없다. code는 읽지 않는다. */
     @Query("select new com.autota.server.domain.submission.dto.StudentLatestSubmission("
-            + "s.studentId, s.id, s.status, s.verdict, s.passedCount, s.submittedAt, sc.autoScore) "
+            + "s.studentId, s.id, s.status, s.verdict, s.passedCount, s.submittedAt, sc.autoScore, sc.finalScore) "
             + "from Submission s left join Score sc on sc.submission = s "
             + "where s.id in (select max(m.id) from Submission m "
             + "where m.problemId = :problemId group by m.studentId)")

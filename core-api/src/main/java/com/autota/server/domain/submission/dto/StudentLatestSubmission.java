@@ -6,7 +6,10 @@ import com.autota.server.domain.submission.entity.Verdict;
 import java.math.BigDecimal;
 import java.time.Instant;
 
-/** 한 문제에 한 학생이 낸 마지막 제출(성적 대상)과 그 점수. verdict·passedCount·autoScore는 채점 전이면 null. */
+/**
+ * 한 문제에 한 학생이 낸 마지막 제출(성적 대상)과 그 점수.
+ * verdict·passedCount·autoScore는 채점 전이면 null, finalScore는 조정한 적이 없으면 null.
+ */
 public record StudentLatestSubmission(
         Long studentId,
         Long id,
@@ -14,6 +17,7 @@ public record StudentLatestSubmission(
         Verdict verdict,
         Integer passedCount,
         Instant submittedAt,
-        BigDecimal autoScore
+        BigDecimal autoScore,
+        BigDecimal finalScore
 ) {
 }

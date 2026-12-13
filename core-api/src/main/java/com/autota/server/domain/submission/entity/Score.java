@@ -29,6 +29,10 @@ public class Score {
     @Column(nullable = false, precision = 5, scale = 2)
     private BigDecimal autoScore;
 
+    /** 교수가 조정한 점수. 조정한 적이 없으면 null이고, 그때 성적은 autoScore다. */
+    @Column(precision = 5, scale = 2)
+    private BigDecimal finalScore;
+
     private Score(Submission submission, BigDecimal autoScore) {
         this.submission = submission;
         this.autoScore = autoScore;
@@ -38,5 +42,12 @@ public class Score {
         // shortcut: 문제마다 그룹이 1개(100점, RATIO)라 통과 비율로 계산한다, 그룹 배점(S2)이 생기면 그룹별 합산으로 바꾼다
         return new Score(submission, FULL_SCORE.multiply(BigDecimal.valueOf(passedCount))
                 .divide(BigDecimal.valueOf(totalCount), 2, RoundingMode.HALF_UP));
+    }
+
+    /** 점수를 조정하고 남길 이력 한 행을 돌려준다. 조정 전 점수는 그때 성적으로 쓰이던 값이다. */
+    public ScoreAdjustment adjust(BigDecimal score, String reason, Long professorId) {
+        BigDecimal before = finalScore != null ? finalScore : autoScore;
+        this.finalScore = score.setScale(2, RoundingMode.HALF_UP);
+        return new ScoreAdjustment(this, before, finalScore, reason, professorId);
     }
 }
