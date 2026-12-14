@@ -10,12 +10,14 @@ import com.autota.server.domain.submission.dto.MySubmissionDetailResponse;
 import com.autota.server.domain.submission.dto.MySubmissionsResponse;
 import com.autota.server.domain.submission.dto.SubmissionSummary;
 import com.autota.server.domain.submission.dto.SubmitResponse;
+import com.autota.server.domain.submission.entity.Score;
 import com.autota.server.domain.submission.entity.Submission;
 import com.autota.server.domain.submission.entity.SubmissionActivity;
 import com.autota.server.domain.submission.entity.SubmissionCaseResult;
 import com.autota.server.domain.submission.entity.SubmissionStatus;
 import com.autota.server.domain.submission.messaging.JudgePublisher;
 import com.autota.server.domain.submission.messaging.JudgeRequest;
+import com.autota.server.domain.submission.repository.ScoreRepository;
 import com.autota.server.domain.submission.repository.SubmissionCaseResultRepository;
 import com.autota.server.domain.submission.repository.SubmissionRepository;
 import com.autota.server.global.exception.BusinessException;
@@ -44,6 +46,7 @@ public class StudentSubmissionService {
 
     private final SubmissionRepository submissionRepository;
     private final SubmissionCaseResultRepository caseResultRepository;
+    private final ScoreRepository scoreRepository;
     private final ProblemQueryService problemQueryService;
     private final AssignmentQueryService assignmentQueryService;
     private final CourseService courseService;
@@ -53,7 +56,8 @@ public class StudentSubmissionService {
     @Transactional(readOnly = true)
     public List<MySubmissionsResponse> getMySubmissions(AuthUser user, long problemId) {
         ProblemJudgeInfo problem = problemQueryService.getJudgeInfo(problemId);
-        courseService.checkAccess(assignmentQueryService.getInfo(problem.assignmentId()).courseId(), user);
+        AssignmentInfo assignment = assignmentQueryService.getInfo(problem.assignmentId());
+        courseService.checkAccess(assignment.courseId(), user);
 
         List<SubmissionSummary> summary = submissionRepository.findSummaries(user.id(), problemId);
         int totalCount = problem.testcases().size();
@@ -69,7 +73,8 @@ public class StudentSubmissionService {
                         s.passedCount(),
                         totalCount,
                         LocalDateTime.ofInstant(s.submittedAt(), SEOUL),
-                        s.id().equals(latestId)))
+                        s.id().equals(latestId),
+                        assignment.scoreReleased() ? s.score() : null))
                 .toList();
     }
 
@@ -86,8 +91,8 @@ public class StudentSubmissionService {
         }
 
         ProblemJudgeInfo problem = problemQueryService.getJudgeInfo(s.getProblemId());
-        boolean closed = LocalDateTime.now(SEOUL)
-                .isAfter(assignmentQueryService.getInfo(problem.assignmentId()).dueAt());
+        AssignmentInfo assignment = assignmentQueryService.getInfo(problem.assignmentId());
+        boolean closed = LocalDateTime.now(SEOUL).isAfter(assignment.dueAt());
 
         // 채점 전·FAILED는 케이스 결과가 없어 빈 배열이 된다.
         List<MySubmissionDetailResponse.Testcase> testcases = List.of();
@@ -117,7 +122,10 @@ public class StudentSubmissionService {
                 testcases,
                 closed ? null : s.getHiddenPassedCount(),
                 closed ? null : (int) problem.testcases().stream().filter(t -> !t.isPublic()).count(),
-                false);                     // Must에서는 항상 false (S1에서 lint_results.flagged)
+                false,                      // Must에서는 항상 false (S1에서 lint_results.flagged)
+                // 공개 전에는 점수를 읽지 않는다. 채점 전·FAILED는 점수 행이 없다.
+                assignment.scoreReleased() ? scoreRepository.findBySubmission(s).map(Score::grade).orElse(null) : null,
+                assignment.scoreReleased());
     }
 
     /**

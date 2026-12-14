@@ -44,9 +44,14 @@ public class Score {
                 .divide(BigDecimal.valueOf(totalCount), 2, RoundingMode.HALF_UP));
     }
 
+    /** 성적으로 쓰는 점수. 조정했으면 조정 점수, 아니면 자동 점수다. */
+    public BigDecimal grade() {
+        return finalScore != null ? finalScore : autoScore;
+    }
+
     /** 점수를 조정하고 남길 이력 한 행을 돌려준다. 조정 전 점수는 그때 성적으로 쓰이던 값이다. */
     public ScoreAdjustment adjust(BigDecimal score, String reason, Long professorId) {
-        BigDecimal before = finalScore != null ? finalScore : autoScore;
+        BigDecimal before = grade();
         this.finalScore = score.setScale(2, RoundingMode.HALF_UP);
         return ScoreAdjustment.create(this, before, finalScore, reason, professorId);
     }

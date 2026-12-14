@@ -4,6 +4,7 @@ import com.autota.server.domain.submission.entity.SubmissionStatus;
 import com.autota.server.domain.submission.entity.Verdict;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -21,7 +22,9 @@ public record MySubmissionDetailResponse(
         List<Testcase> testcases,  // 채점 전·FAILED면 빈 배열. 마감 전에는 공개 케이스만
         Integer hiddenPassed,      // 마감 후에는 null
         Integer hiddenTotal,       // 마감 후에는 null
-        boolean flagged            // Must에서는 항상 false
+        boolean flagged,           // Must에서는 항상 false
+        BigDecimal score,          // 100점 만점. 공개 전이거나 채점이 끝나지 않았으면 null
+        boolean scoreReleased      // 과제의 점수가 공개돼 있는지
 ) {
     public record Testcase(
             int no,
