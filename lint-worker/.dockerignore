@@ -1,0 +1,4 @@
+*
+!lint_worker
+!requirements.txt
+**/__pycache__
