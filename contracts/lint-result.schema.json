@@ -21,7 +21,7 @@
         "properties": {
           "kind": { "type": "string", "enum": ["BANNED", "NOT_ALLOWED", "MISSING_REQUIRED"] },
           "tag": { "type": "string", "pattern": "^(import|call|syntax):[A-Za-z_][A-Za-z0-9_.]*$" },
-          "line": { "type": ["integer", "null"], "minimum": 1, "description": "MISSING_REQUIRED는 null" },
+          "line": { "type": ["integer", "null"], "minimum": 1, "description": "위치가 없는 근거(MISSING_REQUIRED, syntax:TooDeep)는 null" },
           "col": { "type": ["integer", "null"], "minimum": 0 },
           "snippet": { "type": "string", "maxLength": 200, "description": "해당 줄 코드. 교수에게만 보인다" }
         }
