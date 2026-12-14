@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/pproject-AutoTA/server/contracts/run-started.schema.json",
+  "title": "RunStarted",
+  "description": "judge-worker -> run.result.queue -> core-api. 실행 컨테이너를 띄우기 직전에 보낸다. core-api는 PENDING일 때만 RUNNING으로 바꾼다.",
+  "type": "object",
+  "required": ["runId", "workerId", "startedAt"],
+  "properties": {
+    "runId": { "type": "integer", "minimum": 1 },
+    "workerId": { "type": "string", "description": "워커 인스턴스 식별자(호스트명 등)" },
+    "startedAt": { "type": "string", "format": "date-time" }
+  }
+}
