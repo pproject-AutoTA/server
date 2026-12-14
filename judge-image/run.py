@@ -2,7 +2,7 @@
 
 표준 입력으로 JudgeRequest JSON(contracts/judge-request.schema.json)을 받아
 테스트케이스를 no 순서로 모두 실행하고, 케이스가 끝날 때마다 결과 한 줄(JSON)을
-표준 출력에 쓴다. 한 줄의 모양은 JudgeResult.cases의 원소와 같다.
+표준 출력에 쓴다. 한 줄의 모양은 RunResult.cases의 원소와 같다(JudgeResult.cases에 stderr를 더한 것).
 
 종료 코드: 0 전 케이스 실행 완료, 2 요청 형식 오류, 3 스크립트 내부 오류.
 측정·판정 기준은 docs/adr/0004-cpu-time-limit.md, contracts/README.md.
@@ -522,6 +522,12 @@ def actual_output(stdout):
     return text.encode("utf-8")[:ACTUAL_OUTPUT_BYTES].decode("utf-8", "ignore")
 
 
+def stderr_text(tail):
+    # 마지막 4KB만 남긴 것이라 첫 글자가 잘려 있을 수 있다. 바꾼 글자 때문에 길어지면 앞을 다시 자른다.
+    text = tail.decode("utf-8", "replace").replace("\x00", "�")
+    return text.encode("utf-8")[-STDERR_TAIL_BYTES:].decode("utf-8", "ignore")
+
+
 def main():
     harden()
     request_fd = os.memfd_create("request")
@@ -543,6 +549,8 @@ def main():
             "cpuTimeMs": run["cpu_ms"],
             "memoryKb": run["memory_kb"],
             "actualOutput": actual_output(run["stdout"]),
+            # 코드 실행(SUB-08)이 학생에게 보여 준다. 제출 채점에서는 judge-worker가 싣지 않는다.
+            "stderr": stderr_text(run["stderr_tail"]),
         }
         del run
         # 케이스마다 바로 내보낸다. 컨테이너가 도중에 죽어도 judge-worker가 끝난 케이스까지는 읽는다.

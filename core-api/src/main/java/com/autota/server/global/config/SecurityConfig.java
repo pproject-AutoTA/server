@@ -60,11 +60,13 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST,
                                 "/api/v1/enrollments",
                                 "/api/v1/problems/*/submissions",
-                                "/api/v1/problems/*/away-events").hasRole(Role.STUDENT.name())
+                                "/api/v1/problems/*/away-events",
+                                "/api/v1/problems/*/runs").hasRole(Role.STUDENT.name())
                         .requestMatchers(HttpMethod.GET,
                                 "/api/v1/problems/*",
                                 "/api/v1/problems/*/submissions/me",
-                                "/api/v1/submissions/me/*").hasRole(Role.STUDENT.name())
+                                "/api/v1/submissions/me/*",
+                                "/api/v1/runs/me/*").hasRole(Role.STUDENT.name())
                         // 그 외는 학생·교수 공통(관리자는 COMMON-403). 참여·소유 확인은 서비스에서 한다.
                         .anyRequest().hasAnyRole(Role.STUDENT.name(), Role.PROFESSOR.name()))
                 .addFilterBefore(new JwtAuthenticationFilter(jwtProvider), UsernamePasswordAuthenticationFilter.class);

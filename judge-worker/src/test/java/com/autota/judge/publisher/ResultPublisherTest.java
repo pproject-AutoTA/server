@@ -1,7 +1,10 @@
 package com.autota.judge.publisher;
 
 import com.autota.judge.Fixtures;
+import com.autota.judge.message.JudgeResult;
 import com.autota.judge.message.JudgeStarted;
+import com.autota.judge.message.RunResult;
+import com.autota.judge.message.RunStarted;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.amqp.AmqpException;
@@ -22,6 +25,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
 class ResultPublisherTest {
@@ -78,5 +82,19 @@ class ResultPublisherTest {
         });
 
         assertThatThrownBy(() -> publisher.started(STARTED)).isInstanceOf(AmqpException.class);
+    }
+
+    @Test
+    void 코드_실행의_시작과_결과는_run_result_queue로_보낸다() {
+        brokerAnswers(correlation -> correlation.getFuture().complete(new CorrelationData.Confirm(true, null)));
+
+        publisher.runStarted(new RunStarted(15, "worker-1", Instant.parse("2026-11-20T06:08:04Z")));
+        publisher.runResult(RunResult.failed(15, "worker-1", Instant.parse("2026-11-20T06:08:05Z"),
+                JudgeResult.ErrorCode.INTERNAL, "x"));
+
+        ArgumentCaptor<Message> sent = ArgumentCaptor.forClass(Message.class);
+        verify(rabbitTemplate, times(2)).send(eq(""), eq("run.result.queue"), sent.capture(), any(CorrelationData.class));
+        assertThat(sent.getAllValues()).extracting(m -> m.getMessageProperties().getType())
+                .containsExactly("RunStarted", "RunResult");
     }
 }

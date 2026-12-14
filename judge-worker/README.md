@@ -1,6 +1,6 @@
 # judge-worker
 
-`judge.queue`에서 채점 요청을 꺼내 채점 컨테이너를 띄우고, 결과를 `result.queue`로 보낸다. 메시지 규칙은 `contracts/README.md`, 컨테이너 쪽 규칙은 `judge-image/README.md`를 따른다.
+`judge.queue`에서 채점 요청을 꺼내 채점 컨테이너를 띄우고, 결과를 `result.queue`로 보낸다. 제출 전 코드 실행 요청(`run.queue`)도 같은 방식으로 돌려 `run.result.queue`로 보낸다. 메시지 규칙은 `contracts/README.md`, 컨테이너 쪽 규칙은 `judge-image/README.md`를 따른다.
 
 ## 실행
 
@@ -27,6 +27,8 @@ docker build -t autota/judge-image:local judge-image
 | `JUDGE_WORKER_ID` | `HOSTNAME` 값, 없으면 `judge-worker` | 결과 메시지의 `workerId` |
 | `JUDGE_RUN_MARGIN` | `30s` | 컨테이너 기동과 요청 전달에 주는 여유 |
 | `JUDGE_CONFIRM_TIMEOUT` | `5s` | 결과 발행 뒤 브로커 확인을 기다리는 시간 |
+| `JUDGE_RUN_MAX_AGE` | `60s` | 코드 실행 요청을 받아 주는 시간. `requestedAt`에서 이만큼 지나면 실행하지 않고 버린다 |
+| `JUDGE_RUN_YIELD_INTERVAL` | `500ms` | 코드 실행이 제출 채점에 양보하는 동안 다시 확인하는 간격 |
 | `JUDGE_RUNNER` | `docker` | 실행기. `docker`(로컬) 또는 `kubernetes`(운영) |
 
 `JUDGE_RUNNER=kubernetes`일 때만 쓰는 값이다.
@@ -54,14 +56,29 @@ docker build -t autota/judge-image:local judge-image
 
 출력 비교와 케이스별 판정은 채점 컨테이너가 한다. 워커는 결과를 모으고, 컨테이너가 도중에 죽었을 때 남은 케이스를 채운다.
 
+## 코드 실행 (run.queue)
+
+학생이 제출하기 전에 공개 테스트케이스로 코드를 돌려 보는 요청이다. 채점과 같은 실행기, 같은 이미지를 쓰고 아래가 다르다.
+
+1. 본문을 읽는다. 읽지 못하면 `reject(requeue=false)`로 버린다. `run.queue`에는 dead letter 큐가 없다.
+2. `judge.queue`에 기다리는 제출이 없고 지금 도는 컨테이너도 없을 때까지 기다린다. 제출 수는 소비 채널이 아닌 다른 채널로 묻는다(`JudgeQueueProbe`). 묻지 못하면 제출이 있는 것으로 보고 기다린다. `requestedAt`에서 `JUDGE_RUN_MAX_AGE`가 지나면 실행하지 않고 ack한다. core-api가 5초 뒤 그 실행을 `FAILED`로 돌린다.
+3. `RunStarted`를 보내고 컨테이너를 띄운다. 본문을 그대로 넘긴다(컨테이너는 `runId`를 읽지 않는다).
+4. 케이스별 결과를 `stderr`까지 실어 `RunResult DONE`으로 보내고 ack한다. 전체 판정은 내지 않는다.
+
+실행 자체가 실패하면 재시도하지 않고 `RunResult FAILED`를 한 번 보낸 뒤 ack한다. 결과 발행이 실패해도 ack한다.
+
+워커 하나는 컨테이너를 한 번에 하나만 띄운다(`RunnerGate`). 두 큐의 리스너가 각자 스레드를 가져서, 이 제한이 없으면 실행이 채점과 겹쳐 CPU 시간 측정이 흔들린다. 채점 리스너는 차례를 기다리고, 실행 리스너는 채점에 양보한다. 실행 중인 컨테이너를 끊지는 않으므로 제출은 길어야 실행 한 건만큼 늦어진다. `KubernetesRunner`에서는 실행의 Job 이름도 `judge-<runId>-…`다.
+
+실행은 한 건씩 차례로 돈다. 한 건이 5~10초(Job이 뜨는 시간 포함)면 60초 안에 시작할 수 있는 것은 6~10건이다. 수업 중에 여러 명이 한꺼번에 누르면 뒤의 요청은 시작하지 못하고 버려져 학생이 `FAILED`를 본다. 제출이 이어서 들어오는 동안에도 실행은 시작하지 못한다. 실행을 따로 처리할 워커나 자리를 늘리는 것은 아직 없다.
+
 ## 구조
 
 | 패키지 | 내용 |
 | --- | --- |
-| `consumer` | `judge.queue` 소비, ack·reject, 재시도 횟수 |
+| `consumer` | `judge.queue`·`run.queue` 소비, ack·reject, 재시도 횟수, 컨테이너 동시 실행 제한 |
 | `runner` | 채점 컨테이너 실행. `JudgeRunner` 인터페이스, `DockerRunner`(로컬), `KubernetesRunner`(운영) |
 | `judge` | 컨테이너 출력을 제출 판정으로 조립 |
-| `publisher` | `result.queue` 발행, 발행 확인 |
+| `publisher` | `result.queue`·`run.result.queue` 발행, 발행 확인 |
 | `message` | 큐 메시지 레코드 |
 
 ## 테스트

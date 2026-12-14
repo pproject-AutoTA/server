@@ -2,6 +2,8 @@ package com.autota.judge.publisher;
 
 import com.autota.judge.message.JudgeResult;
 import com.autota.judge.message.JudgeStarted;
+import com.autota.judge.message.RunResult;
+import com.autota.judge.message.RunStarted;
 import org.springframework.amqp.AmqpException;
 import org.springframework.amqp.core.Message;
 import org.springframework.amqp.core.MessageDeliveryMode;
@@ -27,6 +29,8 @@ public class ResultPublisher {
 
     /** 기본 exchange에 라우팅 키 = 큐 이름으로 보낸다. 큐는 definitions로 만들어져 있다. */
     static final String RESULT_QUEUE = "result.queue";
+    /** 코드 실행의 시작·결과는 제출 채점과 섞이지 않게 따로 보낸다. */
+    static final String RUN_RESULT_QUEUE = "run.result.queue";
 
     private final RabbitTemplate rabbitTemplate;
     private final ObjectMapper objectMapper;
@@ -40,14 +44,22 @@ public class ResultPublisher {
     }
 
     public void started(JudgeStarted started) {
-        send(JudgeStarted.TYPE, started);
+        send(RESULT_QUEUE, JudgeStarted.TYPE, started);
     }
 
     public void result(JudgeResult result) {
-        send(JudgeResult.TYPE, result);
+        send(RESULT_QUEUE, JudgeResult.TYPE, result);
     }
 
-    private void send(String type, Object payload) {
+    public void runStarted(RunStarted started) {
+        send(RUN_RESULT_QUEUE, RunStarted.TYPE, started);
+    }
+
+    public void runResult(RunResult result) {
+        send(RUN_RESULT_QUEUE, RunResult.TYPE, result);
+    }
+
+    private void send(String queue, String type, Object payload) {
         MessageProperties properties = new MessageProperties();
         properties.setContentType(MessageProperties.CONTENT_TYPE_JSON);
         properties.setContentEncoding("UTF-8");
@@ -59,7 +71,7 @@ public class ResultPublisher {
 
         // application.yml의 publisher-confirm-type=correlated, publisher-returns=true가 켜져 있어야 한다.
         CorrelationData correlation = new CorrelationData(properties.getMessageId());
-        rabbitTemplate.send("", RESULT_QUEUE, message, correlation);
+        rabbitTemplate.send("", queue, message, correlation);
 
         CorrelationData.Confirm confirm;
         try {
@@ -75,7 +87,7 @@ public class ResultPublisher {
         }
         // 큐가 없으면 브로커는 받았다고 답하고 메시지를 돌려보낸다. 확인만 보면 결과가 사라진다.
         if (correlation.getReturned() != null) {
-            throw new AmqpException(RESULT_QUEUE + "로 보낼 수 없다: " + correlation.getReturned().getReplyText());
+            throw new AmqpException(queue + "로 보낼 수 없다: " + correlation.getReturned().getReplyText());
         }
     }
 }

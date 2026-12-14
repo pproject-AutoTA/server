@@ -7,7 +7,7 @@ core-api와 judge-worker·lint-worker가 만나는 유일한 접점이다. 여�
 - 필드는 **추가만** 한다. 새 필드는 선택값으로 둔다. 삭제·이름 변경은 A·B 합의 후 별도 PR(git-convention §2).
 - 소비자는 **모르는 필드를 무시**한다. 스키마의 `additionalProperties`는 열어 둔다.
 - 이름은 camelCase(API 명세와 같음). 시각은 ISO-8601 UTC(`2026-11-20T06:08:04Z`). ID는 정수.
-- 큐는 at-least-once다. 모든 메시지의 멱등 키는 `submissionId`이고, core-api는 메시지 종류별로 아래 규칙으로 중복을 거른다.
+- 큐는 at-least-once다. 메시지의 멱등 키는 `submissionId`(코드 실행 메시지는 `runId`)이고, core-api는 메시지 종류별로 아래 규칙으로 중복을 거른다.
 - 스키마는 JSON Schema 2020-12. 예시는 `examples/`에 있고 스키마를 통과해야 한다.
 
 ## 큐 구성
@@ -19,11 +19,14 @@ core-api와 judge-worker·lint-worker가 만나는 유일한 접점이다. 여�
 | `result.queue` | quorum, `delivery-limit` 3, DLX → `result.dlq` | judge-worker, lint-worker | core-api | `JudgeStarted`, `JudgeResult`, `LintResult` |
 | `judge.dlq` | quorum | 브로커(dead letter) | core-api | 한도 초과한 `JudgeRequest` |
 | `lint.dlq`, `result.dlq` | quorum | 브로커 | 소비 안 함. 관리 UI에서 확인 | |
+| `run.queue` | quorum, `delivery-limit` 1, `message-ttl` 60초, DLX 없음 | core-api | judge-worker | `RunRequest` |
+| `run.result.queue` | quorum, `delivery-limit` 3, `message-ttl` 5분, DLX 없음 | judge-worker | core-api | `RunStarted`, `RunResult` |
 
 - 발행은 기본 exchange에 라우팅 키 = 큐 이름. dead letter는 `autota.dlx`(direct) → 각 `*.dlq`.
 - quorum 큐의 dead letter 기본 전략 `at-most-once`는 전달 중 메시지를 잃을 수 있다. `judge.queue`·`lint.queue`는 `x-dead-letter-strategy=at-least-once`, `x-overflow=reject-publish`로 선언한다(둘 다 필요. `stream_queue` 피처 플래그가 켜져 있어야 한다).
 - 메시지 속성: `content_type=application/json`, `delivery_mode=2`(persistent), `type`=메시지 이름(`JudgeRequest` 등), `message_id`=UUID.
-- `result.queue`는 세 종류가 섞여 오므로 소비자는 `type` 속성으로 분기한다.
+- `result.queue`는 세 종류가, `run.result.queue`는 두 종류가 섞여 오므로 소비자는 `type` 속성으로 분기한다.
+- `run.queue`·`run.result.queue`(코드 실행)는 dead letter 큐를 두지 않는다. 한도나 TTL을 넘긴 메시지는 사라진다. 실행은 성적과 무관하고 다시 누르면 되므로 잃어도 된다. 제출 채점과 큐를 나눈 이유는 아래 "코드 실행"에 있다.
 - RabbitMQ **4.3 이상**. 로컬은 평문 5672, 운영은 AMQPS 5671(ADR 0012).
 
 ## 메시지
@@ -35,6 +38,9 @@ core-api와 judge-worker·lint-worker가 만나는 유일한 접점이다. 여�
 | `JudgeResult` | judge-worker → core-api | 전 케이스 실행 완료(`DONE`) 또는 마지막 시도 실패(`FAILED`) | [judge-result.schema.json](judge-result.schema.json) |
 | `LintRequest` | core-api → lint-worker | 제출 저장 직후 (S1) | [lint-request.schema.json](lint-request.schema.json) |
 | `LintResult` | lint-worker → core-api | 검사 완료 (S1) | [lint-result.schema.json](lint-result.schema.json) |
+| `RunRequest` | core-api → judge-worker | 코드 실행 요청 저장 직후 (SUB-08) | [run-request.schema.json](run-request.schema.json) |
+| `RunStarted` | judge-worker → core-api | 실행 컨테이너를 띄우기 직전 | [run-started.schema.json](run-started.schema.json) |
+| `RunResult` | judge-worker → core-api | 전 케이스 실행 완료(`DONE`) 또는 실행 실패(`FAILED`) | [run-result.schema.json](run-result.schema.json) |
 
 ### 판정 규칙 (JudgeResult)
 
@@ -73,6 +79,19 @@ core-api와 judge-worker·lint-worker가 만나는 유일한 접점이다. 여�
 `JudgeStarted`가 `JudgeResult`보다 늦게 와도 위 규칙으로 무시된다. `FAILED` 뒤에 `DONE`이 오는 경우(워커는 끝까지 채점했는데 ack가 유실돼 다른 경로로 먼저 `FAILED`가 된 경우)는 `DONE`이 덮어쓴다. 실제 결과가 있는데 실패로 남기는 것보다 낫다.
 
 lint-worker의 채점 외 실패(큐 소비·파싱 외의 예외) 처리는 S1 착수 때 정한다. Must에서는 lint 메시지가 오가지 않는다.
+
+### 코드 실행 (RunRequest, RunStarted, RunResult)
+
+학생이 제출하기 전에 코드를 공개 테스트케이스로 돌려 보는 기능이다(SUB-08). 제출 채점과 같은 워커, 같은 채점 이미지를 쓰고 아래만 다르다.
+
+- **멱등 키는 `runId`다.** `submissionId`와 번호가 따로 돈다.
+- **공개 테스트케이스만 싣는다.** `RunResult.cases[].stderr`(표준 에러 마지막 4KB)가 학생에게 그대로 가기 때문이다. 비공개 케이스를 실으면 입력이 에러 메시지로 샌다. 같은 이유로 `JudgeResult`에는 `stderr`를 싣지 않는다.
+- **큐를 나눈다.** 실행 요청이 몰려도 제출 채점이 밀리지 않게 한다. judge-worker는 `judge.queue`에 기다리는 제출이 있거나 채점 중이면 실행을 시작하지 않는다. 한 워커는 컨테이너를 한 번에 하나만 띄운다. 그래서 실행은 한 건씩 차례로 돌고, 한꺼번에 몰리면 뒤의 요청은 60초 안에 시작하지 못해 `FAILED`가 된다.
+- **재시도하지 않는다.** 실행 자체가 실패하면 `RunResult`를 `status=FAILED`로 한 번 보내고 ack한다. 형식이 틀린 요청은 `basic.reject(requeue=false)`로 버린다.
+- **시작은 60초 안에 한다.** `run.queue`의 `message-ttl`과 워커가 `requestedAt`에서 이만큼 지난 요청을 버리는 시간이 60초다. core-api는 여유 5초를 더해 65초가 지나도록 `RunStarted`가 없는 실행을 `FAILED`로 돌린다. 이 값들은 같이 바꾼다.
+- **시작한 실행은 끝까지 기다린다.** core-api는 `RunStarted`를 반영한 때부터 케이스 수 × (시간 제한 × 3 + 2초) + 100초가 지나도록 결과가 없을 때만 `FAILED`로 돌린다. 워커가 컨테이너에 거는 상한보다 길다. 시작 대기와 한 기준으로 묶으면, 늦게 시작한 실행이 도는 중에 실패로 보였다가 결과가 온 뒤 `DONE`으로 바뀐다.
+- **전체 판정이 없다.** 케이스별 verdict만 있다. 케이스 판정 규칙과 `SKIPPED` 처리는 `JudgeResult`와 같다.
+- core-api의 멱등 규칙은 제출과 같다. `RunStarted`는 `PENDING`일 때만 `RUNNING`으로, `RunResult DONE`은 `DONE`이 아닐 때만(시간 초과로 `FAILED`가 된 뒤에도), `RunResult FAILED`는 `PENDING`·`RUNNING`일 때만 반영한다. 없는 실행(하루가 지나 지워진 것 포함)의 메시지는 버린다.
 
 ### 소비자 공통
 
