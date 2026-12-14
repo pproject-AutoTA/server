@@ -14,10 +14,12 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 @Service
@@ -50,6 +52,9 @@ public class AssignmentService {
         Map<Long, LatestSubmission> mySubmissions = user.is(Role.PROFESSOR)
                 ? Map.of() : submissionQueryService.getLatestSubmissions(user.id(), problemIds);
 
+        Instant now = Instant.now();
+        Set<Long> released = assignments.stream().filter(a -> a.isScoreReleased(now))
+                .map(Assignment::getId).collect(Collectors.toSet());
         Map<Long, List<AssignmentResponse.Problem>> problemsByAssignment = problems.stream()
                 .collect(Collectors.groupingBy(ProblemSummary::assignmentId, Collectors.mapping(
                         problem -> toProblem(problem,
@@ -65,6 +70,9 @@ public class AssignmentService {
                         assignment.isFullscreenRequired(),
                         assignment.isPasteBlocked(),
                         assignment.isActivityLogged(),
+                        assignment.getScoreReleaseAt() == null ? null
+                                : LocalDateTime.ofInstant(assignment.getScoreReleaseAt(), SEOUL),
+                        released.contains(assignment.getId()),
                         studentCount,
                         problemsByAssignment.getOrDefault(assignment.getId(), List.of())
                 ))

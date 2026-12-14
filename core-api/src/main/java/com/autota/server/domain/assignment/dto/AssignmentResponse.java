@@ -21,6 +21,10 @@ public record AssignmentResponse(
         boolean pasteBlocked,
         @Schema(description = "과정 기록 수집", example = "false")
         boolean activityLogged,
+        @Schema(description = "점수 공개 시각. 한국 시간. 공개를 정한 적이 없으면 null", example = "2026-12-21T09:00:00")
+        LocalDateTime scoreReleaseAt,
+        @Schema(description = "지금 학생에게 점수가 공개돼 있는지", example = "false")
+        boolean scoreReleased,
         /** 교수만 값, 학생은 null */
         @Schema(description = "수업 참여 학생 수. 학생에게는 null", example = "32")
         Integer studentCount,
