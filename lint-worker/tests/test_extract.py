@@ -59,8 +59,13 @@ class ImportTest(unittest.TestCase):
     def test_import_keeps_the_full_module_name(self):
         self.assertEqual(imports("import heapq\nimport a.b as c\n"), {"import:heapq", "import:a.b"})
 
-    def test_from_import_tags_the_module_not_the_names(self):
-        self.assertEqual(imports("from os import path, sep\n"), {"import:os"})
+    def test_from_import_tags_each_name_as_a_submodule(self):
+        # from os import path는 os.path를 들여올 수 있다. 접두 일치라 import:os 금지에도 그대로 걸린다.
+        self.assertEqual(imports("from os import path, sep\n"), {"import:os.path", "import:os.sep"})
+        self.assertEqual(imports("from xml.etree import ElementTree as ET\n"), {"import:xml.etree.ElementTree"})
+
+    def test_from_import_falls_back_to_the_module_when_the_name_is_not_a_tag(self):
+        self.assertEqual(imports("from os import *\n"), {"import:os"})
 
     def test_relative_import_without_module_has_no_tag(self):
         self.assertEqual(imports("from . import x\n"), set())
@@ -178,6 +183,13 @@ class UserDefinedTest(unittest.TestCase):
     def test_method_calls_are_never_dropped(self):
         # 기획서 7절의 한계: 메서드의 타입을 모르므로 학생이 만든 클래스의 .sort()도 남는다.
         self.assertEqual(calls("class C:\n    def sort(self):\n        pass\nx = C()\nx.sort()\n"), {"call:sort"})
+
+
+    def test_student_definitions_do_not_hide_always_banned_calls(self):
+        # 실행되지 않는 정의 두 줄로 항상 금지가 풀리면 안 된다.
+        self.assertEqual(calls("if 0:\n    def eval(x): pass\nprint(eval('1'))\n"), {"call:print", "call:eval"})
+        self.assertEqual(calls("class getattr: pass\ngetattr(1, 'real')\n"), {"call:getattr"})
+        self.assertEqual(calls("def eval(): pass\ne = eval\ne()\n"), {"call:eval"})
 
 
 class ScopeTest(unittest.TestCase):

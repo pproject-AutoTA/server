@@ -2,9 +2,9 @@
 
 import ast
 
-from .extract import TAG, TooDeep, extract
+from .extract import TAG, UNSHADOWED, TooDeep, extract
 
-ALWAYS_BANNED = frozenset({"call:eval", "call:getattr"})  # 계약: 어느 방식에서도 항상 금지
+ALWAYS_BANNED = frozenset("call:" + name for name in UNSHADOWED)  # 계약: 어느 방식에서도 항상 금지
 MAX_FINDINGS = 100  # 금지 요소를 수천 번 쓴 제출이 근거 행을 수천 개 만들지 않게 한다
 SNIPPET_MAX = 200  # 계약의 snippet maxLength
 TAG_MAX = 200  # 식별자 길이에는 상한이 없다. 근거에 그대로 실으면 제출 하나가 결과 메시지를 수 MB로 만든다

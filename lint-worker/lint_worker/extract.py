@@ -33,6 +33,9 @@ _NAME = "name"  # ("name", 이름): f = sorted 같은 단순 대입. 한 단계�
 # 호출마다 다 내면 태그 수가 후보 수 x 호출 수가 되어, 64KB 제출 하나가 수천만 건을 만든다.
 MAX_CANDIDATES = 16
 
+# 항상 금지인 호출(check.ALWAYS_BANNED). 실행되지 않는 def eval 두 줄로 금지가 풀리지 않게, 학생 정의가 이 이름을 가리지 못한다.
+UNSHADOWED = frozenset({"eval", "getattr"})
+
 
 class TooDeep(Exception):
     """구문 트리를 만들지 못했거나(중첩이 너무 깊다) 만들지 않았다(점으로 이은 이름이 너무 길다). 문법 오류와 달리 실행될 수 있는 코드다."""
@@ -81,9 +84,12 @@ def _walk(tree):
         elif isinstance(node, ast.Import):
             found += [(a.lineno, a.col_offset, "import:" + a.name) for a in node.names]
         elif isinstance(node, ast.ImportFrom):
-            if node.module:
-                found.append((line, col, "import:" + node.module))
             for a in node.names:
+                # from a import b의 b는 하위 모듈 a.b일 수 있다. import:a.b로 내야 import:a.b 금지에 걸린다(import:a 금지는 접두 일치).
+                # *나 ASCII가 아닌 이름처럼 태그 모양이 안 되면 import:a만 낸다.
+                if node.module:
+                    tag = f"import:{node.module}.{a.name}"
+                    found.append((a.lineno, a.col_offset, tag if TAG.fullmatch(tag) else "import:" + node.module))
                 bindings.setdefault(a.asname or a.name, set()).add((_CALL, a.name))
         elif isinstance(node, (ast.Assign, ast.AnnAssign)):
             value = node.value
@@ -109,6 +115,8 @@ def _walk(tree):
                     found.append((*where, "syntax:Recursion"))
             elif isinstance(func, ast.Name):
                 name_calls.append((func.lineno, func.col_offset, func.id, scopes))
+                if func.id in UNSHADOWED:
+                    found.append((func.lineno, func.col_offset, "call:" + func.id))
                 if any(name == func.id and receivers is None for name, receivers in funcs):
                     found.append((func.lineno, func.col_offset, "syntax:Recursion"))
 
@@ -181,7 +189,7 @@ def _candidates(name, scopes, aliased):
             direct.add(target)
         elif kind == _NAME:  # f = g. g는 대입한 자리에서 보이는 것이고, 한 단계만 더 본다.
             outer = _bound(target, scopes)
-            if not outer:
+            if not outer or target in UNSHADOWED:
                 direct.add(target)
                 continue
             key = id(outer[-1][0]), target

@@ -42,6 +42,11 @@ class DenylistTest(unittest.TestCase):
     def test_banned_module_covers_its_submodules(self):
         self.assertEqual(found("import os.path\n", deny("import:os")), [("BANNED", "import:os.path", 1, 7)])
 
+    def test_banned_submodule_covers_from_import(self):
+        self.assertEqual(found("from os import path\n", deny("import:os.path")), [("BANNED", "import:os.path", 1, 15)])
+        self.assertEqual(found("from os import path\n", deny("import:os")), [("BANNED", "import:os.path", 1, 15)])
+        self.assertEqual(found("from os import path\n", {"mode": "DENYLIST", "required": ["import:os.path"]}), [])
+
     def test_banned_submodule_does_not_cover_the_parent_or_lookalikes(self):
         self.assertEqual(found("import os\n", deny("import:os.path")), [])
         self.assertEqual(found("import ossaudiodev\n", deny("import:os")), [])

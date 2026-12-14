@@ -24,7 +24,7 @@ Python은 채점 이미지와 같은 3.12를 쓴다. 버전이 다르면 받아�
 
 | 태그 | 붙는 곳 | 예 |
 | --- | --- | --- |
-| `import:모듈` | `import a.b` → `import:a.b`, `from a import x` → `import:a` | `import:heapq` |
+| `import:모듈` | `import a.b` → `import:a.b`, `from a import x` → `import:a.x`(`x`가 하위 모듈일 수 있다. `*`처럼 태그 모양이 안 되면 `import:a`) | `import:heapq` |
 | `call:이름` | `f(...)` → `call:f`, `x.m(...)` → `call:m`. 마지막 이름만 본다. 괄호 없는 데코레이터 `@f` · `@x.m`도 호출이다 | `call:sorted` |
 | `syntax:노드` | 구문 트리의 모든 노드. 이름은 Python 3.12 `ast`의 클래스 이름 | `syntax:ListComp`, `syntax:While`, `syntax:Pow` |
 | `syntax:Recursion` | 함수가 자기 자신을 직접 부르는 호출. `f(...)` 안의 `f(...)`, 메서드 `f` 안의 `self.f(...)` · `클래스.f(...)` | |
@@ -32,7 +32,7 @@ Python은 채점 이미지와 같은 3.12를 쓴다. 버전이 다르면 받아�
 
 - **주석과 문자열**은 구문 트리에 없으므로 걸리지 않는다.
 - **별칭:** `from m import a as b` 뒤의 `b(...)`는 `call:a`. `f = sorted`, `input = sys.stdin.readline` 같은 단순 대입은 한 단계만 되돌린다. 같은 이름에 여러 번 대입했으면 후보를 모두 낸다. 후보가 16개를 넘으면 호출마다 내지 않고 첫 호출 자리에 한 번만 낸다(태그 수가 후보 수 × 호출 수로 불어나지 않게).
-- **학생이 정의한 이름**(`def`, `class`, 람다를 대입한 이름)을 그대로 부르는 호출은 태그가 없다. 메서드 호출(`x.sort()`)은 누구의 메서드인지 모르므로 항상 남는다.
+- **학생이 정의한 이름**(`def`, `class`, 람다를 대입한 이름)을 그대로 부르는 호출은 태그가 없다. 단 항상 금지인 `eval` · `getattr`는 학생이 같은 이름을 정의해도 `call:eval` · `call:getattr`가 남는다. 메서드 호출(`x.sort()`)은 누구의 메서드인지 모르므로 항상 남는다.
 - **범위:** 별칭과 정의는 그것이 보이는 범위(모듈 · 함수 · 클래스 본문) 안의 호출에만 적용한다. 함수 안의 지역 변수 `max = a`는 다른 함수의 `max(...)`를 가리지 않는다. 데코레이터 · 기본값 인자 · 부모 클래스는 파이썬처럼 정의 밖 범위에서 본다.
 - **위치:** 줄은 1부터, 열은 0부터 세는 문자 위치. 메서드 호출은 메서드 이름이 적힌 자리, 연산자처럼 자기 위치가 없는 노드는 부모의 자리. 메서드 이름을 전각 글자처럼 정규화되면 길이가 달라지는 글자로 쓰면(`x.ｓｏｒｔ()`) 줄은 맞고 열만 이름 안쪽으로 밀린다.
 - **읽는 방식:** 채점 이미지는 코드를 `main.py`에 써서 `python main.py`로 실행한다. 검사기도 인터프리터가 파일을 읽는 절차를 그대로 따른다. BOM을 떼고, 첫 두 줄에서 `# coding:` 선언을 찾고, 선언이 있으면 그 줄까지는 바이트 그대로, 그 뒤는 선언한 코덱으로 읽는다. `# coding: locale`은 코덱이 아니라 로캘 인코딩을 뜻하는 값인데, 채점 이미지가 UTF-8 모드(`LANG=C.UTF-8`, `PYTHONUTF8=1`)로 실행하므로 UTF-8로 읽는다. 다르게 읽으면 선언 한 줄로 검사기가 보는 코드와 실행되는 코드를 다르게 만들 수 있다.
@@ -54,15 +54,16 @@ Python은 채점 이미지와 같은 3.12를 쓴다. 버전이 다르면 받아�
 - 문법은 맞는데 중첩이 너무 깊어(수천 겹) 구문 트리를 만들지 못한 코드는 `SKIPPED`가 아니라 `DONE`이고, 근거는 `BANNED` `syntax:TooDeep` 하나(줄 · 열 없음)다. 두 방식 모두에서 그렇다. 인터프리터의 한도가 검사기보다 몇 단계 깊어서 이런 코드는 실행될 수 있고, `SKIPPED`로 넘기면 깊게 중첩한 식 하나로 검사를 통째로 피할 수 있다. 이때 다른 근거(`MISSING_REQUIRED` 포함)는 내지 못한다.
 - 점이 100개를 넘는 import 이름(`import a.a.a…`)이 있어도 `syntax:TooDeep`이다. CPython 파서는 이런 이름에 마디를 붙일 때마다 앞부분을 새 문자열로 만들어 쌓아 두어서, 65536자 제출 하나가 수십 초와 수 GB를 쓴다. 그래서 파서에 넘기지 않고, `import`나 `from`이 있는 줄에 그런 이름이 보이면 문법이 맞는지 가리지 않고 바로 낸다.
 
-**기본 허용 집합** (`check.py`의 `BASELINE`): `Module` `Expr` `Pass` `Assign` `AugAssign` `AnnAssign` `Name` `Constant` `JoinedStr` `FormattedValue` `Attribute` `Subscript` `Slice` `Tuple` `List` `Dict` `Set` `BinOp` `UnaryOp` `BoolOp` `Compare` `Call` `If` `FunctionDef` `Return` `Import` `ImportFrom`, 보조 노드(`arguments` `arg` `keyword` `alias` `comprehension` `withitem` `ExceptHandler` `match_case`, match 패턴), 연산자 전부. 반복문 · 컴프리헨션 · 람다 · 예외 처리 · 클래스 같은 학습 단위와 모든 `call:` · `import:` 태그는 들어 있지 않으므로 `ALLOWLIST`에서는 `call:print`도, `@staticmethod`를 쓰게 하려면 `call:staticmethod`도 적어야 한다.
+**기본 허용 집합** (`check.py`의 `BASELINE`): `Module` `Expr` `Pass` `Assign` `AugAssign` `AnnAssign` `Name` `Constant` `JoinedStr` `FormattedValue` `Attribute` `Subscript` `Slice` `Tuple` `List` `Dict` `Set` `BinOp` `UnaryOp` `BoolOp` `Compare` `Call` `If` `FunctionDef` `Return` `Import` `ImportFrom`, 보조 노드(`arguments` `arg` `keyword` `alias` `comprehension` `withitem` `ExceptHandler` `match_case`, match 패턴), 연산자 전부. 반복문 · 컴프리헨션 · 람다 · 예외 처리 · 클래스 같은 학습 단위와 모든 `call:` · `import:` 태그는 들어 있지 않으므로 `ALLOWLIST`에서는 `call:print`도, `@staticmethod`를 쓰게 하려면 `call:staticmethod`도, 재귀를 쓰게 하려면 `syntax:Recursion`도 적어야 한다.
 
 ## 못 잡는 것
 
 - 인자나 컨테이너를 거친 호출: `map(sorted, xs)`, `fs[0](x)`, 두 단계 이상의 대입. 별칭은 이름 하나에 바로 대입한 것만 따라간다. 언패킹(`s, t = sorted, max`), `:=`, 매개변수와 그 기본값, `for` · `with … as`로 받은 이름은 따라가지 못하고, `(a or sorted)(xs)`처럼 식을 바로 부르는 호출에는 `call:` 태그가 없다. `sorted.__call__(xs)`는 `call:__call__`이다. `ALLOWLIST`에서는 `f = fs[0]; f(x)`가 모르는 이름 `call:f`로 걸리지만, 한글처럼 ASCII가 아닌 이름으로 받으면 태그가 없어 걸리지 않는다.
 - 문자열로 실행하는 코드: `exec("...")`, `__import__("os")`. 항상 금지는 `eval` · `getattr`뿐이므로 필요하면 금지 목록에 넣는다.
-- 실행 순서: 같은 범위 안에서는 순서를 따지지 않는다. 모듈 맨 위에서 내장 `sorted`를 쓴 뒤 같은 이름의 함수를 정의하면 앞의 호출도 학생 함수로 본다. `global` · `nonlocal`로 묶은 이름도 따라가지 못한다.
+- 실행 순서: 같은 범위 안에서는 순서를 따지지 않는다. 모듈 맨 위에서 내장 `sorted`를 쓴 뒤 같은 이름의 함수를 정의하면 앞의 호출도 학생 함수로 본다. 실행되지 않는 정의(`if 0:` 안의 `def sorted`, `del sorted`로 지운 정의)도 내장을 가리므로, `banned`의 `call:` 태그는 두 줄로 피할 수 있다(항상 금지인 `eval` · `getattr`는 예외). `global` · `nonlocal`로 묶은 이름도 따라가지 못한다.
 - 메서드의 타입: 학생이 만든 클래스의 `.sort()`도 `call:sort`다.
 - `syntax:Recursion`이 붙지 않는 재귀: 상호 재귀(`a`가 `b`를, `b`가 `a`를 호출), 별칭을 거친 자기 호출(`f` 안에서 `g = f` 뒤의 `g(n - 1)`), 다른 객체를 거친 메서드 재귀(`self.left.insert(v)`, `self.next.length()`), 람다의 자기 호출. 타입을 모르면 `self.left.insert(v)`를 `self.items.insert(v)` 같은 위임 호출과 구분할 수 없다. 트리 · 연결 리스트를 클래스로 푼 제출은 재귀를 요구하면 `MISSING_REQUIRED`가 붙고, 금지하면 걸리지 않는다.
+- 재귀가 아닌데 `syntax:Recursion`이 붙는 경우: 함수 안에서 자기 이름을 다시 묶고 부를 때(`def g(g): return g()`, `def show(x): show = print; show(x)`, 같은 이름의 안쪽 함수 호출).
 - 알고리즘. 금지한 함수를 직접 구현했는지는 보지 않는다.
 
 그래서 FLAG는 교수의 코드 열람을 대신하지 않고, 위반 태그와 줄 번호는 학생에게 보여 주지 않는다.
@@ -102,7 +103,7 @@ docker build -t lint-worker lint-worker        # 저장소 루트에서. 빌드 
 | --- | --- | --- |
 | `RABBITMQ_HOST` | `localhost` | 브로커 주소 |
 | `RABBITMQ_PORT` | `5672` | `RABBITMQ_CA_FILE`을 줘도 바뀌지 않는다. 운영(AMQPS)은 `5671`을 함께 준다. 빠뜨리면 `WRONG_VERSION_NUMBER` 경고가 5초마다 반복된다 |
-| `RABBITMQ_USERNAME`, `RABBITMQ_PASSWORD` | 없음(필수) | 루트 `.env`와 같은 이름 |
+| `RABBITMQ_USERNAME`, `RABBITMQ_PASSWORD` | 없음(필수) | 루트 `.env`와 같은 이름. K8s `broker-secret`의 키는 `SPRING_RABBITMQ_USERNAME` · `SPRING_RABBITMQ_PASSWORD`라서 `envFrom`으로는 못 받고(바로 KeyError로 끝난다) `secretKeyRef`로 이름을 바꿔 넣는다 |
 | `RABBITMQ_CA_FILE` | 없음 | 주면 TLS로 붙고 이 CA로 서버 인증서와 호스트 이름(`RABBITMQ_HOST`)을 검증한다 |
 
 ## 테스트
