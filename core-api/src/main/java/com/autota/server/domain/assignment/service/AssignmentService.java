@@ -59,7 +59,7 @@ public class AssignmentService {
                 .collect(Collectors.groupingBy(ProblemSummary::assignmentId, Collectors.mapping(
                         problem -> toProblem(problem,
                                 submittedCounts == null ? null : submittedCounts.getOrDefault(problem.id(), 0),
-                                mySubmissions.get(problem.id())),
+                                mySubmissions.get(problem.id()), released.contains(problem.assignmentId())),
                         Collectors.toList())));
 
         return assignments.stream()
@@ -80,7 +80,7 @@ public class AssignmentService {
     }
 
     private static AssignmentResponse.Problem toProblem(ProblemSummary problem, Integer submittedStudentCount,
-                                                        LatestSubmission mine) {
+                                                        LatestSubmission mine, boolean scoreReleased) {
         return new AssignmentResponse.Problem(
                 problem.id(),
                 problem.title(),
@@ -93,7 +93,8 @@ public class AssignmentService {
                         mine.verdict(),
                         mine.passedCount(),
                         (int) problem.testcaseCount(),
-                        LocalDateTime.ofInstant(mine.submittedAt(), SEOUL))
+                        LocalDateTime.ofInstant(mine.submittedAt(), SEOUL),
+                        scoreReleased ? mine.score() : null)
         );
     }
 }

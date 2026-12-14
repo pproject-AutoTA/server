@@ -4,6 +4,7 @@ import com.autota.server.domain.submission.entity.SubmissionStatus;
 import com.autota.server.domain.submission.entity.Verdict;
 
 import io.swagger.v3.oas.annotations.media.Schema;
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -71,7 +72,10 @@ public record AssignmentResponse(
             @Schema(description = "전체 케이스 수", example = "5")
             int totalCount,
             @Schema(example = "2026-12-10T14:30:00")
-            LocalDateTime submittedAt
+            LocalDateTime submittedAt,
+            /** 조정했으면 조정 점수, 아니면 자동 점수 */
+            @Schema(description = "점수(100점 만점). 공개 전이거나 채점이 끝나지 않았으면 null", example = "80.5")
+            BigDecimal score
     ) {
     }
 }
