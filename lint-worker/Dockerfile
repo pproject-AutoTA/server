@@ -1,4 +1,7 @@
-# 허용 요소 검사 워커. 학생 코드를 파싱만 하고 실행하지 않으므로 채점 이미지 같은 격리 옵션은 필요 없다.
+# 허용 요소 검사 워커. 빌드 컨텍스트는 lint-worker/ 다.
+#   docker build -t lint-worker lint-worker
+# 값은 실행할 때 환경 변수로 준다: RABBITMQ_HOST, RABBITMQ_USERNAME, RABBITMQ_PASSWORD 등(README.md).
+# 학생 코드를 파싱만 하고 실행하지 않으므로 채점 이미지 같은 격리 옵션은 필요 없다.
 # 채점 이미지(judge-image)와 같은 Python 버전을 쓴다. 버전이 다르면 채점은 되는 문법이 여기서는 SKIPPED가 된다.
 FROM python:3.12-slim
 
