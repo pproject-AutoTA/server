@@ -215,7 +215,7 @@ erDiagram
 | title | text | NOT NULL | |
 | due_at | timestamptz | NOT NULL | 마감. 이후 제출은 409(SUB-01) |
 | late_penalty_rate | numeric(5,2) | NULL | C1. 값이 있으면 마감 후 제출을 받고 감점 |
-| score_release_at | timestamptz | NULL | RES-06. 이 시각부터 학생에게 점수 공개. 즉시 공개는 `now()`. 마감 뒤의 시각만 받는다 |
+| score_release_at | timestamptz | NULL | RES-05. 이 시각부터 학생에게 점수 공개. 즉시 공개는 `now()`. 마감 뒤의 시각만 받는다 |
 | fullscreen_required | boolean | NOT NULL, 기본 false | C8(PROC-01). 전체화면 필수 |
 | paste_blocked | boolean | NOT NULL, 기본 false | C8(PROC-01). 붙여넣기 차단 |
 | activity_logged | boolean | NOT NULL, 기본 false | S6(PROC-01). 과정 기록 수집 |
@@ -362,7 +362,7 @@ ADMIN-02 응답(`submissionId, problemId, failedAt, reason, retryCount`)과 1:1�
 | scores | id, submission_id FK RESTRICT UNIQUE, auto_score, final_score, status, finalized_by FK users, finalized_at | `DONE`이 된 제출마다 한 행. 성적에는 학생의 마지막 제출의 행을 쓴다. `final_score`는 조정 전에는 NULL이고 그때 성적은 `auto_score`다. `status`: `PROVISIONAL` `FINAL`. 공개 시 미확정은 `auto_score`로 확정 |
 | score_adjustments | id, score_id FK RESTRICT, before_score, after_score, reason NOT NULL, adjusted_by FK users, adjusted_at | 조정마다 한 행. `before_score`는 조정 직전에 성적으로 쓰이던 값(첫 조정이면 `auto_score`). 공개 뒤 수정도 여기 남는다 |
 
-제출 검토(RES-03)와 점수 조정(RES-04)을 먼저 구현하면서 `scores`는 `id, submission_id, auto_score, final_score`만, `score_adjustments`는 전부 만들었다. 점수 공개(RES-06)는 `assignments.score_release_at`만으로 구현해서 `status`·`finalized_by`·`finalized_at`은 만들지 않았다. 제출마다 따로 확정하는 기능(RES-05)이 필요해지면 그때 더한다.
+제출 검토(RES-03)와 점수 조정(RES-04)을 먼저 구현하면서 `scores`는 `id, submission_id, auto_score, final_score`만, `score_adjustments`는 전부 만들었다. 점수 공개(RES-05)는 `assignments.score_release_at`만으로 구현해서 `status`·`finalized_by`·`finalized_at`은 만들지 않았다. 제출마다 따로 확정하는 기능이 필요해지면 그때 더한다.
 
 `scores` 행은 `JudgeResult status=DONE`을 반영하는 트랜잭션에서 만든다. `auto_score = 100 × 통과 케이스 수 / 전체 케이스 수`(소수 둘째 자리 반올림)다. 문제마다 그룹이 1개(배점 100, `RATIO`)인 동안의 계산이고, 그룹 배점(S2)이 생기면 그룹별 합산으로 바꾼다. 조정은 마감이 지난 `DONE` 제출만 받는다. 마감 전에는 재제출로 성적 대상이 바뀔 수 있고, `FAILED`인 제출에는 `scores` 행이 없다.
 
