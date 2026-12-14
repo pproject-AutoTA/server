@@ -11,6 +11,7 @@ import com.autota.server.domain.submission.dto.MySubmissionsResponse;
 import com.autota.server.domain.submission.dto.SubmissionSummary;
 import com.autota.server.domain.submission.dto.SubmitResponse;
 import com.autota.server.domain.submission.entity.Submission;
+import com.autota.server.domain.submission.entity.SubmissionActivity;
 import com.autota.server.domain.submission.entity.SubmissionCaseResult;
 import com.autota.server.domain.submission.entity.SubmissionStatus;
 import com.autota.server.domain.submission.messaging.JudgePublisher;
@@ -38,8 +39,8 @@ import java.util.stream.Collectors;
 public class StudentSubmissionService {
     private static final int MAX_CODE_BYTES = 65536;
     private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
-    /** 이보다 오래 PENDING이면 채점 요청이 큐에 들어가지 못한 것으로 본다. */
-    private static final Duration STALE_PENDING = Duration.ofMinutes(30);
+    /** 낸 지 이보다 오래됐는데 끝나지 않았으면(PENDING·RUNNING) 채점 요청이나 결과를 잃은 것으로 본다. */
+    private static final Duration STALE_AFTER = Duration.ofMinutes(30);
 
     private final SubmissionRepository submissionRepository;
     private final SubmissionCaseResultRepository caseResultRepository;
@@ -121,11 +122,12 @@ public class StudentSubmissionService {
 
     /**
      * 코드 제출. 저장하고 채점 요청을 큐에 넣은 뒤 바로 돌아온다(채점 결과는 result.queue로 온다).
+     * activity는 요청에서 읽어 낸 과정 기록이고, 없거나 읽지 못했으면 null이다. 채점 요청에는 싣지 않는다.
      *
      * @Transactional을 붙이지 않는다. save()가 끝나면 바로 커밋되어야, 워커가 메시지를 받았을 때
      * 제출 행이 DB에 있다.
      */
-    public SubmitResponse submit(AuthUser user, long problemId, String code) {
+    public SubmitResponse submit(AuthUser user, long problemId, String code, SubmissionActivity activity) {
         if (code.getBytes(StandardCharsets.UTF_8).length > MAX_CODE_BYTES) {
             throw new BusinessException(ErrorCode.CODE_TOO_LARGE);
         }
@@ -140,10 +142,11 @@ public class StudentSubmissionService {
             throw new BusinessException(ErrorCode.DEADLINE_PASSED);
         }
 
-        // 발행 실패를 FAILED로 돌리지 못한 채(DB 장애, 프로세스 종료) PENDING에 남은 제출을 여기서 푼다.
+        // 발행 실패를 FAILED로 돌리지 못한 채(DB 장애, 프로세스 종료) PENDING에 남은 제출과,
+        // 채점은 시작됐는데 결과가 반영되지 못해 RUNNING에 남은 제출을 여기서 푼다.
         // shortcut: 큐가 30분 넘게 밀리면 채점 중인 제출도 FAILED가 된다, 그만큼 밀리기 시작하면 재발행 배치로 바꾼다
         Instant submittedAt = submission.getSubmittedAt();
-        submissionRepository.failStalePending(problemId, user.id(), submittedAt.minus(STALE_PENDING), submittedAt);
+        submissionRepository.failStaleUnfinished(problemId, user.id(), submittedAt.minus(STALE_AFTER), submittedAt);
 
         // 직전 제출이 FAILED(채점 시스템 실패)면 재제출 금지 문제라도 받는다.
         // shortcut: 동시에 두 번 누르면 둘 다 통과할 수 있다, 실제로 생기면 DB 제약이나 잠금으로 막는다
@@ -155,6 +158,10 @@ public class StudentSubmissionService {
                     });
         }
 
+        // 수집을 켜지 않은 과제에 온 과정 기록은 버린다. 켠 과제인데 기록이 없으면 조회 때 NO_LOG가 붙는다.
+        if (assignment.activityLogged()) {
+            submission.attachActivity(activity);
+        }
         submissionRepository.save(submission);
 
         try {
@@ -164,7 +171,7 @@ public class StudentSubmissionService {
                             .map(t -> new JudgeRequest.Testcase(t.no(), t.input(), t.expectedOutput())).toList(),
                     Instant.now()));
         } catch (RuntimeException e) {
-            // PENDING으로 두면 재제출 금지 문제에서 학생이 막힌다. 이 저장마저 실패하면 다음 제출 때 failStalePending이 푼다.
+            // PENDING으로 두면 재제출 금지 문제에서 학생이 막힌다. 이 저장마저 실패하면 다음 제출 때 failStaleUnfinished가 푼다.
             submission.markFailed();
             submissionRepository.save(submission);
             throw e;

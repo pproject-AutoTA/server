@@ -46,6 +46,12 @@ public class CourseService {
         return (int) courseRepository.countStudents(courseId);
     }
 
+    /** 수업에 참여한 학생의 id. 다른 도메인(제출 검토)에서 쓴다. */
+    @Transactional(readOnly = true)
+    public List<Long> getStudentIds(Long courseId) {
+        return enrollmentRepository.findStudentIds(courseId);
+    }
+
     @Transactional(readOnly = true)
     public List<CourseResponse> getMyCourse(AuthUser authUser) {
         // 관리자는 SecurityConfig에서 막혀 여기까지 오지 않는다. 역할은 토큰에 들어 있어 DB 조회가 필요 없다.
