@@ -74,12 +74,14 @@ core-api와 judge-worker·lint-worker가 만나는 유일한 접점이다. 여�
 
 ### 검사 규칙과 실패 처리 (lint-worker)
 
-태그를 뽑는 규칙은 기획서 7절과 `lint-worker/README.md`에 있다. 여기에는 보내는 쪽과 받는 쪽이 알아야 할 것만 적는다.
+태그를 뽑는 규칙은 `lint-worker/README.md`에 있다(기획서 7절은 설계 배경). 여기에는 보내는 쪽과 받는 쪽이 알아야 할 것만 적는다.
 
-- `banned`는 `DENYLIST`에서만, `allowed`는 `ALLOWLIST`에서만 본다. `required`는 두 방식 모두에서 본다. `required`에 적은 태그는 `ALLOWLIST`에서 허용으로 보므로 `allowed`에 다시 넣지 않아도 된다. `call:eval`·`call:getattr`는 두 방식 모두에서 항상 `BANNED`다.
-- `import:` 태그는 하위 모듈까지 일치한다(`import:os`는 `import os.path`에도 걸린다). 근거의 `tag`에는 실제로 쓴 이름(`import:os.path`)이 온다.
+- `banned`는 `DENYLIST`에서만, `allowed`는 `ALLOWLIST`에서만 본다. `required`는 두 방식 모두에서 본다. `required`에 적은 태그는 `ALLOWLIST`에서 허용으로 보므로 `allowed`에 다시 넣지 않아도 된다. `call:eval`·`call:getattr`는 두 방식 모두에서 항상 `BANNED`다. 학생이 같은 이름을 정의해도 풀리지 않는다.
+- `ALLOWLIST`의 기본 허용 집합은 `lint-worker/check.py`의 `BASELINE`이다(목록은 `lint-worker/README.md`). 모든 `call:`·`import:` 태그와 `syntax:Recursion`은 들어 있지 않아 `allowed: []`에 `print(1)`이면 `NOT_ALLOWED call:print`다. 정책 설정 화면과 허용 목록 초안은 이 집합을 기준으로 만든다.
+- `policy`의 `banned`·`allowed`·`required`에 `null`을 넣으면 안 된다. 빈 목록은 `[]`로 보내거나 키를 뺀다. `null`이나 정규식에 맞지 않는 태그가 하나라도 있으면 읽을 수 없는 메시지로 `lint.dlq`에 가고 결과가 오지 않는다. core-api(Jackson)는 목록 필드를 `[]`로 초기화해서 보낸다.
+- `import:` 태그는 하위 모듈까지 일치한다(`import:os`는 `import os.path`에도 걸린다). 근거의 `tag`에는 실제로 쓴 이름(`import:os.path`)이 온다. `from a import x`는 `import:a.x`이므로 `import:os.path` 금지는 `from os import path`에도 걸린다.
 - `call:` 태그는 호출의 마지막 이름만 본다(`os.system(...)`은 `call:system`). 괄호 없는 데코레이터(`@staticmethod`)도 그 이름의 호출이다. `call:os.system`처럼 점이 든 태그는 어떤 호출과도 일치하지 않는다.
-- `syntax:` 뒤는 Python 3.12 `ast` 노드 이름이다. lint-worker가 더한 태그가 둘 있다. `syntax:TooDeep`은 중첩이 너무 깊거나 import 이름의 점이 100개를 넘어 검사하지 못한 코드에 붙는다. 문법 오류(`SKIPPED`)와 달리 실행될 수 있는 코드라서 `status`는 `DONE`, 근거는 `BANNED` `syntax:TooDeep` 하나(`line`·`col`은 `null`)다. `syntax:Recursion`은 함수가 자기 자신을 직접 호출할 때 붙는다(`f` 안의 `f(...)`, 메서드 `f` 안의 `self.f(...)`·`클래스.f(...)`). 상호 재귀와 다른 객체를 거친 메서드 재귀(`self.left.f(...)`)에는 붙지 않는다.
+- `syntax:` 뒤는 Python 3.12 `ast` 노드 이름이다. lint-worker가 더한 태그가 둘 있다. `syntax:TooDeep`은 중첩이 너무 깊거나, `import`·`from`이라는 글자가 든 줄에 점으로 이은 이름이 101마디를 넘어(주석·문자열 안이어도) 검사하지 못한 코드에 붙는다. 문법 오류(`SKIPPED`)와 달리 실행될 수 있는 코드라서 `status`는 `DONE`, 근거는 `BANNED` `syntax:TooDeep` 하나(`line`·`col`은 `null`)다. `syntax:Recursion`은 함수가 자기 자신을 직접 호출할 때 붙는다(`f` 안의 `f(...)`, 메서드 `f` 안의 `self.f(...)`·`클래스.f(...)`). 상호 재귀와 다른 객체를 거친 메서드 재귀(`self.left.f(...)`)에는 붙지 않는다.
 - `findings`는 소스 순서다. 위치가 있는 근거(`BANNED`·`NOT_ALLOWED`)는 100건까지만 담고 넘친 것은 버린다(`flagged`는 그대로 `true`). `MISSING_REQUIRED`는 그 뒤에 모두 붙는다.
 - `line`은 1부터, `col`은 0부터 세는 문자 위치다. `snippet`은 그 줄을 200자에서 자른 것이다. 근거의 `tag`도 200자에서 자른다(식별자 길이에는 상한이 없다).
 - `code`가 65536자를 넘는 요청은 스키마 위반으로 보고 `basic.reject(requeue=false)`로 버린다.

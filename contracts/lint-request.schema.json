@@ -9,7 +9,7 @@
     "tag": {
       "type": "string",
       "pattern": "^(import|call|syntax):[A-Za-z_][A-Za-z0-9_.]*$",
-      "description": "import:모듈, call:이름, syntax:노드 (기획서 7절)"
+      "description": "import:모듈, call:이름, syntax:노드. 규칙은 contracts/README.md와 lint-worker/README.md"
     },
     "tagList": { "type": "array", "items": { "$ref": "#/$defs/tag" }, "uniqueItems": true }
   },
