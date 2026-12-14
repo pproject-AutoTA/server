@@ -57,12 +57,13 @@ public class ProfessorAssignmentService {
     }
 
     /**
-     * 점수 공개(RES-05). 공개 시각만 저장하고, 그 시각의 성적(조정했으면 조정 점수, 아니면 자동 점수)이 확정 점수다.
+     * 점수 공개(RES-05). 공개 시각만 저장한다. 학생에게는 그 시각부터 성적(조정했으면 조정 점수, 아니면 자동 점수)이 보이고,
+     * 공개 뒤의 조정도 바로 반영된다.
      * 공개 시각이 되기 전에는 다시 불러 바꿀 수 있고, 공개된 뒤에는 바꿀 수 없다.
      */
     @Transactional
     public ScoreReleaseResponse releaseScores(Long assignmentId, ScoreReleaseRequest request, AuthUser professor) {
-        Assignment assignment = assignmentRepository.findById(assignmentId)
+        Assignment assignment = assignmentRepository.findForUpdateById(assignmentId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.ASSIGNMENT_NOT_FOUND));
         courseService.checkAccess(assignment.getCourseId(), professor); // 본인이 개설한 수업만
         Instant now = Instant.now();
