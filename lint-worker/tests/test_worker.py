@@ -10,13 +10,14 @@ import sys
 import tempfile
 import unittest
 import uuid
+from datetime import datetime, timedelta, timezone
 from unittest import mock
 
 import jsonschema
 import pika
 from pika.adapters.utils.connection_workflow import AMQPConnectorStackTimeout
 
-from lint_worker.worker import handle, on_message, run
+from lint_worker.worker import _parameters, handle, on_message, run
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 CONTRACTS = ROOT.parent / "contracts"
@@ -62,6 +63,16 @@ class HandleTest(unittest.TestCase):
         self.assertEqual(without_time(result), without_time(RESULT))
         self.assertRegex(result["checkedAt"], r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
 
+    def test_checked_at_is_utc_whatever_the_local_time_zone(self):
+        class SeoulClock(datetime):  # 시간대가 서울인 기계의 시계
+            @classmethod
+            def now(cls, tz=None):
+                seoul = datetime(2026, 12, 14, 0, 30, tzinfo=timezone(timedelta(hours=9)))
+                return seoul.astimezone(tz) if tz else seoul.replace(tzinfo=None)
+
+        with mock.patch("lint_worker.worker.datetime", SeoulClock):
+            self.assertEqual(handle(body())["checkedAt"], "2026-12-13T15:30:00Z")
+
     def test_unknown_fields_are_ignored(self):
         message = body(futureField=1, policy={**REQUEST["policy"], "futureOption": True})
         self.assertEqual(without_time(handle(message)), without_time(RESULT))
@@ -90,6 +101,7 @@ class HandleTest(unittest.TestCase):
             "JSON 아님": b"not json",
             "UTF-8 아님": b"\xff\xfe",
             "객체 아님": b"[]",
+            "JSON 중첩이 너무 깊음": b"[" * 100000,
             "submissionId 없음": json.dumps({k: v for k, v in REQUEST.items() if k != "submissionId"}).encode(),
             "submissionId가 true": body(submissionId=True),
             "submissionId가 문자열": body(submissionId="342"),
@@ -99,6 +111,7 @@ class HandleTest(unittest.TestCase):
             "policy 없음": json.dumps({k: v for k, v in REQUEST.items() if k != "policy"}).encode(),
             "모르는 mode": body(policy={"mode": "X"}),
             "banned가 문자열": body(policy={"mode": "DENYLIST", "banned": "call:sorted"}),
+            "banned가 null": body(policy={"mode": "DENYLIST", "banned": None}),  # 스키마는 배열만 받는다. 빈 목록은 []다
             "태그 모양이 아님": body(policy={"mode": "DENYLIST", "banned": ["call: sorted"]}),
         }
         for name, message in cases.items():
@@ -170,6 +183,8 @@ class RunTest(unittest.TestCase):
 
     def start(self, *attempts):
         """연결 시도마다 attempts를 하나씩 쓴다. ("connect", 예외)는 접속에서, ("consume", 예외 | signal.SIGTERM)는 소비 중에 난다.
+        ("consume", None)은 브로커가 소비를 취소한 경우다.
+        셋째 값이 있으면 그 연결은 닫다가 그 예외를 낸다.
 
         run()을 끝낸 예외, 브로커에 건 호출, 재접속 대기, 로그를 돌려준다.
         """
@@ -189,6 +204,8 @@ class RunTest(unittest.TestCase):
                 events.append(("consume", queue, on_message_callback, auto_ack))
 
             def start_consuming(self):
+                if self.outcome is None:  # 브로커가 소비를 취소했다. pika는 예외 없이 돌아온다.
+                    return
                 if self.outcome is signal.SIGTERM:
                     signal.raise_signal(signal.SIGTERM)  # run()이 건 처리기가 여기서 SystemExit을 낸다
                     raise Stuck("SIGTERM을 받고도 끝나지 않았다")
@@ -199,7 +216,7 @@ class RunTest(unittest.TestCase):
                 events.append(("connect", parameters.host, parameters.port, parameters.credentials.username))
                 if not attempts:
                     raise Stuck("예상보다 많이 접속한다")
-                stage, self.outcome = attempts.pop(0)
+                stage, self.outcome, *self.close_error = attempts.pop(0)
                 if stage == "connect":
                     raise self.outcome
 
@@ -208,6 +225,8 @@ class RunTest(unittest.TestCase):
 
             def __exit__(self, *exc):
                 events.append("close")
+                if self.close_error:
+                    raise self.close_error[0]
 
             def channel(self):
                 return Channel(self.outcome)
@@ -217,6 +236,8 @@ class RunTest(unittest.TestCase):
             mock.patch("lint_worker.worker.pika.BlockingConnection", Connection),
             mock.patch("lint_worker.worker.time.sleep") as sleep,
             mock.patch("lint_worker.worker.logging.basicConfig"),
+            # 진짜 타이머를 두면 SIGTERM을 본 테스트가 끝난 몇 초 뒤에 테스트 프로세스가 통째로 끝난다.
+            mock.patch("threading.Timer") as self.close_timer,
             self.assertLogs("lint_worker", "INFO") as logs,
             self.assertRaises(BaseException) as stopped,
         ):
@@ -238,6 +259,35 @@ class RunTest(unittest.TestCase):
         self.assertEqual(stopped.code, 0)
         self.assertEqual(events, self.SESSION)  # 마지막이 "close"다
         self.assertEqual(sleeps, [])
+
+    def test_sigterm_ends_the_worker_even_when_closing_the_connection_fails(self):
+        # 닫다가 난 예외가 SystemExit을 대신한다. 재접속 루프가 그것을 삼키면 종료 신호를 받고도 다시 붙어 새 메시지를 받는다.
+        stopped, events, sleeps, _ = self.start(("consume", signal.SIGTERM, pika.exceptions.StreamLostError("gone")))
+        self.assertIsInstance(stopped, SystemExit)
+        self.assertEqual(stopped.code, 0)
+        self.assertEqual(events, self.SESSION)
+        self.assertEqual(sleeps, [])
+
+    def test_consumer_cancelled_by_the_broker_is_logged_and_reconnects(self):
+        # 큐가 지워지면 브로커가 소비를 취소하고 start_consuming()이 그냥 돌아온다. 이유를 남기지 않으면 로그에 "소비를 시작한다"만 되풀이된다.
+        stopped, events, sleeps, logs = self.start(("consume", None), ("consume", signal.SIGTERM))
+        self.assertIsInstance(stopped, SystemExit)
+        self.assertEqual(events, self.SESSION + self.SESSION)
+        self.assertEqual(sleeps, [mock.call(5)])
+        self.assertEqual([line.split(":")[0] for line in logs], ["INFO", "WARNING", "INFO"])
+        self.assertIn("취소", logs[1])
+
+    def test_sigterm_does_not_wait_forever_for_the_broker_to_answer_the_close(self):
+        # 경보로 발행이 막힌 연결에서는 닫기 인사에 답이 오지 않는다. 실제 브로커에서 SIGTERM을 받고도 SIGKILL까지 버텼다.
+        self.start(("consume", signal.SIGTERM))
+        self.close_timer.assert_called_once_with(5, os._exit, [0])
+        timer = self.close_timer.return_value
+        self.assertIs(timer.daemon, True)  # 인사가 제때 끝나면 타이머를 기다리지 않고 끝나야 한다
+        timer.start.assert_called_once_with()
+
+    def test_no_exit_timer_while_the_worker_keeps_running(self):
+        self.start(("consume", pika.exceptions.StreamLostError("gone")), ("connect", Stuck("테스트 끝")))
+        self.close_timer.assert_not_called()
 
     def test_retries_when_connecting_fails_outside_amqp(self):
         # TLS 악수 오류(인증서 검증 실패 포함)와 접속 단계 시간 초과는 pika가 AMQPError로 감싸지 않고 그대로 올린다.
@@ -267,6 +317,38 @@ class RunTest(unittest.TestCase):
             ):
                 run()
             connect.assert_not_called()
+
+
+class ParametersTest(unittest.TestCase):
+    def test_ca_file_turns_on_tls_that_verifies_the_broker_certificate_and_host(self):
+        # 검증을 끈 컨텍스트나 호스트 이름이 빠진 설정으로도 접속은 된다. 그래서 여기서 못 박는다.
+        context = ssl.create_default_context()
+        env = {**RunTest.ENV, "RABBITMQ_CA_FILE": "ca.pem"}
+        with (
+            mock.patch.dict("os.environ", env),
+            mock.patch("lint_worker.worker.ssl.create_default_context", return_value=context) as create,
+        ):
+            options = _parameters().ssl_options
+        create.assert_called_once_with(cafile="ca.pem")
+        self.assertIs(options.context, context)
+        self.assertEqual(options.server_hostname, "broker")
+        self.assertEqual((context.verify_mode, context.check_hostname), (ssl.CERT_REQUIRED, True))
+
+    def test_port_defaults_to_plain_amqp_even_with_a_ca_file(self):
+        # CA 파일을 줘도 포트는 따라 바뀌지 않는다. 운영(AMQPS 5671)은 포트를 함께 준다.
+        context = ssl.create_default_context()
+        env = {**RunTest.ENV, "RABBITMQ_CA_FILE": "ca.pem"}
+        with (
+            mock.patch.dict("os.environ", env),
+            mock.patch("lint_worker.worker.ssl.create_default_context", return_value=context),
+        ):
+            del os.environ["RABBITMQ_PORT"]
+            self.assertEqual(_parameters().port, 5672)
+
+    def test_without_a_ca_file_the_connection_is_plain(self):
+        with mock.patch.dict("os.environ", RunTest.ENV):
+            os.environ.pop("RABBITMQ_CA_FILE", None)
+            self.assertIsNone(_parameters().ssl_options)
 
 
 class CommandTest(unittest.TestCase):
