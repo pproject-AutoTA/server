@@ -34,7 +34,7 @@ public class Assignment {
     @Column(precision = 5, scale = 2)
     private BigDecimal latePenaltyRate;
 
-    /** RES-06. 이 시각부터 학생에게 점수를 공개한다. 공개를 정한 적이 없으면 null. */
+    /** RES-05. 이 시각부터 학생에게 점수를 공개한다. 공개를 정한 적이 없으면 null. */
     private Instant scoreReleaseAt;
 
     /**
