@@ -80,6 +80,10 @@ class AllowlistTest(unittest.TestCase):
         # 컴프리헨션을 허용하면 그 안의 comprehension 노드, try를 허용하면 except 절을 따로 적지 않아도 된다.
         self.assertEqual(check("x = [i for i in y]\n", allow("syntax:ListComp")), CLEAN)
         self.assertEqual(check("try:\n    pass\nexcept E:\n    pass\n", allow("syntax:Try")), CLEAN)
+        self.assertEqual(check("with a as b:\n    pass\n", allow("syntax:With")), CLEAN)
+        self.assertEqual(check('print(x, end="")\n', allow("call:print")), CLEAN)
+        match = "match x:\n    case [1, y] | {'k': _} if y:\n        pass\n    case C(z=None) | (\"s\" as z):\n        pass\n"
+        self.assertEqual(check(match, allow("syntax:Match")), CLEAN)
 
     def test_eval_stays_banned_even_when_listed(self):
         self.assertEqual(found('eval("1")\n', allow("call:eval")), [("BANNED", "call:eval", 1, 0)])
@@ -111,6 +115,10 @@ class RequiredTest(unittest.TestCase):
         self.assertEqual(check(RECURSIVE, allow("syntax:IfExp", required=["syntax:Recursion"])), CLEAN)
         self.assertEqual(check("import os.path\n", allow(required=["import:os"])), CLEAN)
 
+    def test_repeated_required_tag_is_reported_once(self):
+        policy = deny(required=["syntax:For", "syntax:For"])
+        self.assertEqual(found("x = 1\n", policy), [("MISSING_REQUIRED", "syntax:For", None, None)])
+
     def test_required_module_is_satisfied_by_a_submodule(self):
         self.assertEqual(check("import os.path\n", deny(required=["import:os"])), CLEAN)
 
@@ -129,6 +137,11 @@ class LimitsTest(unittest.TestCase):
             with self.subTest(policy["mode"]):
                 self.assertEqual(check(deep, policy), {"status": "DONE", "flagged": True, "findings": [too_deep]})
 
+    def test_dotted_name_too_long_to_parse_is_flagged_the_same_way(self):
+        too_deep = {"kind": "BANNED", "tag": "syntax:TooDeep", "line": None, "col": None}
+        result = check("import os\nimport a" + ".a" * 101 + "\n", deny("import:os"))
+        self.assertEqual(result, {"status": "DONE", "flagged": True, "findings": [too_deep]})
+
     def test_findings_stop_at_100_but_missing_required_survives(self):
         findings = check("sorted(a)\n" * 500, deny("call:sorted", required=["syntax:For"]))["findings"]
         self.assertEqual([f["line"] for f in findings[:-1]], list(range(1, 101)))
@@ -137,7 +150,6 @@ class LimitsTest(unittest.TestCase):
     def test_snippet_is_cut_at_200_characters(self):
         code = "sorted(a)  # " + "가" * 300
         self.assertEqual(check(code, deny("call:sorted"))["findings"][0]["snippet"], "sorted(a)  # " + "가" * 187)
-
 
     def test_tag_in_a_finding_is_cut_at_200_characters(self):
         # 이름 길이에는 상한이 없다. 자르지 않으면 6만 자 이름을 100번 부른 제출이 결과 메시지를 6MB로 만든다.

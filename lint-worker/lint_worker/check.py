@@ -72,7 +72,7 @@ def check(code, policy):
     present = {tag for _, _, tag, _ in found}
     findings += [
         {"kind": "MISSING_REQUIRED", "tag": tag, "line": None, "col": None}
-        for tag in policy.get("required", ())
+        for tag in dict.fromkeys(policy.get("required", ()))  # 같은 태그를 두 번 적어도 근거는 하나
         if not any(_listed(seen, {tag}) for seen in present)
     ]
     return {"status": "DONE", "flagged": bool(findings), "findings": findings}

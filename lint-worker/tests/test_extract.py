@@ -87,6 +87,20 @@ class CallTest(unittest.TestCase):
         self.assertEqual(calls("a.sort()"), {"call:sort"})
         self.assertEqual(calls("os.path.join(a)"), {"call:join"})
 
+    def test_decorator_is_a_call(self):
+        # @f 아래의 def g는 g = f(g)다. 호출 노드가 없다고 빼면 @eval 한 줄로 항상 금지를 피한다.
+        self.assertEqual(at("@eval\n@lambda f: '1+1'\ndef y(): pass\n", "call:eval"), [(1, 1)])
+        self.assertEqual(at("@a.b.wrap\nclass C: pass\n", "call:wrap"), [(1, 5)])
+        self.assertEqual(calls("class A:\n    @staticmethod\n    def f(): pass\n"), {"call:staticmethod"})
+        # 괄호가 있으면 이미 호출이다. 그 결과를 다시 부르는 것은 이름이 없어 태그가 없다.
+        self.assertEqual(calls("@functools.lru_cache(maxsize=None)\ndef f(n): return n\n"), {"call:lru_cache"})
+
+    def test_decorator_name_is_resolved_like_any_other_call(self):
+        self.assertEqual(calls("def deco(f):\n    return f\n@deco\ndef g(): pass\n"), set())
+        self.assertEqual(calls("from functools import cache as c\n@c\ndef f(): pass\n"), {"call:cache"})
+        # 데코레이터는 정의 밖에서 계산된다. 본문의 지역 이름이 닿지 않는다.
+        self.assertEqual(calls("@sorted\ndef f():\n    sorted = len\n"), {"call:sorted"})
+
     def test_other_call_shapes_have_no_call_tag(self):
         self.assertEqual(calls("fs[0](1)"), set())
         self.assertEqual(calls("(lambda x: x)(1)"), set())
@@ -193,6 +207,14 @@ class ScopeTest(unittest.TestCase):
         code = "def helper():\n    def sorted(x):\n        return x\n    return sorted([1])\nprint(sorted([2, 1]))\n"
         self.assertEqual(at(code, "call:sorted"), [(5, 6)])
 
+    def test_defaults_and_base_classes_are_resolved_outside_the_definition(self):
+        # 기본값 · 데코레이터 · 부모 클래스는 정의 밖에서 계산된다. 본문의 지역 이름이 거기까지 닿으면 안 된다.
+        code = "def g(xs, n=len(xs)):\n    len = xs.count\n    return len(n)\n"
+        self.assertEqual(at(code, "call:len"), [(1, 12)])
+        self.assertEqual(at(code, "call:count"), [(3, 11)])
+        code = "def base():\n    return object\nclass A(base()):\n    base = sorted\n"
+        self.assertEqual(calls(code), set())
+
     def test_class_body_can_call_a_function_defined_in_the_same_class(self):
         self.assertEqual(calls("class A:\n    def f(x):\n        return x\n    y = f(1)\n"), set())
 
@@ -207,6 +229,9 @@ class RecursionTest(unittest.TestCase):
         code = "class S:\n    def dfs(self, v):\n        self.dfs(v)\n"
         self.assertEqual(at(code, "syntax:Recursion"), [(3, 13)])
         self.assertEqual(calls(code), {"call:dfs"})
+        # 위치 전용으로 받은 self도 받는 쪽이다.
+        code = "class S:\n    def dfs(self, /, v):\n        self.dfs(v)\n"
+        self.assertEqual(at(code, "syntax:Recursion"), [(3, 13)])
 
     def test_static_method_calling_itself_through_the_class(self):
         code = "class S:\n    @staticmethod\n    def fib(n):\n        return S.fib(n - 1)\n"
@@ -223,6 +248,11 @@ class RecursionTest(unittest.TestCase):
     def test_bare_call_inside_a_method_is_not_recursion(self):
         # 메서드 dfs 안의 dfs(v)는 전역 함수 dfs를 부른다.
         self.assertNotIn("syntax:Recursion", tags("class S:\n    def dfs(self, v):\n        dfs(v)\n"))
+
+    def test_call_in_a_default_argument_is_not_recursion(self):
+        # 기본값의 f(1)은 함수가 만들어지기 전에 계산된다. 앞서 정의한 f를 부르는 것이다.
+        code = "def f(n):\n    return n\ndef f(n, k=f(1)):\n    return k\n"
+        self.assertNotIn("syntax:Recursion", tags(code))
 
     def test_plain_call_is_not_recursion(self):
         self.assertNotIn("syntax:Recursion", tags("def f():\n    pass\nf()\n"))
@@ -280,11 +310,17 @@ class SourceEncodingTest(unittest.TestCase):
             ),
             "선언 줄의 짝 없는 서로게이트": "# coding: utf-8 \ud800\nimport os\nprint('RAN')\n",
             "BOM 뒤 주석의 짝 없는 서로게이트": "\ufeff# \ud800\nimport os\nprint('RAN')\n",
+            # locale은 코덱 이름이 아니라 "로캘 인코딩으로 읽어라"는 io.open의 특별한 값이라 인터프리터가 받는다.
+            "코덱이 아닌 이름 locale": "# coding: locale\nimport os\nprint('RAN')\n",
         }
         for name, code in cases.items():
             with self.subTest(name):
                 self.assertEqual(runs(code), "RAN", "인터프리터가 실행하지 않는 입력이면 이 사례는 뜻이 없다")
                 self.assertEqual(seen_imports(code), {"import:os"})
+
+    def test_locale_declaration_is_read_as_utf8_like_the_judge(self):
+        # 채점 이미지는 UTF-8 모드로 실행하므로 로캘 인코딩이 UTF-8이다. 검사기를 돌리는 기계의 로캘(윈도우는 cp949)을 따르면 안 된다.
+        self.assertEqual(at("# coding: locale\ns = '가나다'; sorted(s)\n", "call:sorted"), [(2, 11)])
 
     def test_bom_is_not_a_syntax_error(self):
         self.assertEqual(imports("\ufeffimport os\n"), {"import:os"})
@@ -294,7 +330,12 @@ class SourceEncodingTest(unittest.TestCase):
         self.assertEqual(imports("# coding: unicode_escape\nx = 1 #\\nimport os\n"), {"import:os"})
 
     def test_undecodable_source_is_a_syntax_error(self):
-        for code in ["# coding: nope\nx = 1\n", "# coding: ascii\nx = '가'\n", "# coding: rot13\nx = 1\n"]:
+        for code in [
+            "# coding: nope\nx = 1\n",
+            "# coding: ascii\nx = '가'\n",
+            "# coding: rot13\nx = 1\n",
+            "# coding: locale\nx = 1  # \ud800\n",  # 선언한 코덱으로 읽을 때는 주석 안의 깨진 바이트도 오류다
+        ]:
             with self.subTest(code=code), self.assertRaises(SyntaxError):
                 extract(code)
 
@@ -321,10 +362,44 @@ class RobustnessTest(unittest.TestCase):
             with self.subTest(name), self.assertRaises(TooDeep):
                 extract(code)
 
+    def test_long_dotted_name_is_too_deep_without_being_parsed(self):
+        # CPython 파서는 점으로 이은 import 이름에 마디를 붙일 때마다 문자열을 새로 만들어 쌓아 둔다.
+        # 65536자짜리 import a.a.a… 하나가 수십 초와 수 GB를 쓰므로, 점이 100개를 넘는 이름은 파서에 넘기지 않는다.
+        cases = {
+            "import": "import a" + ".a" * 101,
+            "from": "from a" + ".a" * 101 + " import b",
+            "공백과 줄 잇기를 섞음": "import a" + " . \\\n\ta" * 101,
+            "CRLF 줄 잇기": "import a" + "\\\r\n.a" * 101,
+            "CR 줄 잇기": "import a" + "\\\r.a" * 101,
+            "마디 사이 폼피드": "import a" + ".\fa\f" * 101,
+            "결합 문자가 든 이름": "import a" + ".a\u0301" * 101,
+            "BMP 밖의 글자로 된 이름": "import a" + ".\U00020000" * 101,
+            "다른 문장 뒤": "if x: pass; import a" + ".a" * 101,
+            # 문법 오류여도 파서는 이름을 다 이어 붙인 뒤에야 오류를 안다.
+            "문법 오류로 끝남": "import a" + ".a" * 101 + ".",
+            "import가 빠진 from": "from a" + ".a" * 101,
+        }
+        for name, code in cases.items():
+            with self.subTest(name), self.assertRaises(TooDeep):
+                extract(code)
+
+    def test_ordinary_dots_are_not_a_long_dotted_name(self):
+        self.assertEqual(imports("import a" + ".a" * 100), {"import:a" + ".a" * 100})
+        cases = {
+            "import가 아닌 속성 사슬": "x = a" + ".b" * 500,
+            "메서드 호출 사슬": "x" + ".a()" * 500,
+            "실수 목록": "x = [" + "0.5, " * 2000 + "]",
+            "import 여러 줄": "import os.path\n" * 500,
+            "마침표가 많은 주석과 문자열": "import os  # 뒤는 설명\n# " + "한다. " * 500 + "\ns = '" + "끝. " * 500 + "'",
+        }
+        for name, code in cases.items():
+            with self.subTest(name):
+                self.assertIn("syntax:Module", tags(code))
+
     def test_interpreter_runs_code_nested_deeper_than_the_checker_can_build(self):
         # TooDeep을 문법 오류(실행되지 않는 코드)로 치면 안 되는 이유. 깊게 중첩한 식 하나로 검사를 통째로 피할 수 있다.
         def code(depth):
-            return "def _():\n return a" + ".b" * depth + "\nimport os\nprint('RAN')\n"
+            return "def _():\n return a" + "[0]" * depth + "\nimport os\nprint('RAN')\n"
 
         built, refused = 0, 30000  # ast.parse가 built겹은 만들고 refused겹은 포기한다
         while refused - built > 1:
