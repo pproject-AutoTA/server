@@ -20,6 +20,9 @@ erDiagram
     submissions ||--o{ submission_case_results : ""
     testcases ||--o{ submission_case_results : ""
     submissions ||--o| judge_failures : ""
+    problems ||--o{ runs : ""
+    users ||--o{ runs : "실행"
+    runs ||--o{ run_case_results : ""
     problems ||--o| lint_policies : "S1"
     lint_policies ||--o{ lint_policy_tags : "S1"
     submissions ||--o| lint_results : "S1"
@@ -337,6 +340,37 @@ FLAG는 `verdict` 값이 아니다. 기획서대로 판정과 분리해 `lint_re
 
 ADMIN-02 응답(`submissionId, problemId, failedAt, reason, retryCount`)과 1:1이라 집계가 필요 없다. 시도별 이력이 필요해지면 행을 시도마다 두고 API에서 집계한다. SUB-02 규칙대로 3회 재시도 후 `submissions.status = FAILED`가 되면서 이 행이 생긴다. 경로는 둘이다. judge-worker가 4회째 시도에서 `JudgeResult status=FAILED`를 보내면 core-api가 `error`를 `reason`에, `attempt - 1`을 `retry_count`에 적는다. 워커가 죽어 브로커 `delivery-limit`에 걸리면 core-api의 `judge.dlq` 소비자가 `reason`에 `x-first-death-reason`(`delivery_limit`)을, `retry_count`에 `x-delivery-count - 1`을 적는다(`contracts/README.md`). 전달 4회가 재시도 3회라 워커 경로의 `attempt - 1`과 같은 기준이고, 헤더가 없으면 0이다. core-api가 반영하지 못해 `judge.dlq`로 되돌리면 같은 헤더가 더 오르므로 3을 넘는 값은 3으로 적는다. 실패로 남은 제출에 `JudgeResult status=DONE`이 뒤늦게 오면 `DONE`으로 덮어쓰면서 이 행을 지운다.
 
+### runs
+
+제출 전 코드 실행 한 건(SUB-08). 성적·제출 이력과 무관해 `submissions`와 나눈다. 코드는 저장하지 않는다(큐 메시지에만 싣는다).
+
+| 컬럼 | 타입 | 제약 | 비고 |
+| --- | --- | --- | --- |
+| id | bigint | PK | 큐 메시지의 `runId` |
+| problem_id | bigint | NOT NULL | 다른 도메인이라 FK를 걸지 않고 id만 둔다 |
+| student_id | bigint | NOT NULL | 위와 같다 |
+| status | varchar(16) | NOT NULL, CHECK | `PENDING` `RUNNING` `DONE` `FAILED`. `FAILED`는 실행 시스템의 실패이고 학생 코드의 에러가 아니다 |
+| requested_at | timestamptz | NOT NULL | 서버 수신 시각. 요청 간격(5초)과 시작 대기(65초)의 기준 |
+| started_at | timestamptz | NULL | `RunStarted`를 반영한 시각(서버 시계). 실행 제한 시간의 기준 |
+| run_limit_seconds | int | NOT NULL | 시작한 뒤 결과를 기다려 주는 시간. 요청할 때의 공개 케이스 수 × (시간 제한 × 3 + 2초) + 100초 |
+| finished_at | timestamptz | NULL | `DONE`이면 `RunResult.finishedAt`, `FAILED`면 실패를 반영한 시각 |
+
+요청한 지 하루가 지난 행은 지운다. 따로 도는 정리 작업은 없고, 실행 요청이 들어올 때 지운다. 65초가 지나도록 시작하지 못했거나, 시작한 뒤 `run_limit_seconds`가 지나도록 끝나지 않은 행은 조회할 때 `FAILED`로 바꾼다.
+
+### run_case_results
+
+| 컬럼 | 타입 | 제약 | 비고 |
+| --- | --- | --- | --- |
+| id | bigint | PK | |
+| run_id | bigint | FK runs ON DELETE CASCADE, NOT NULL | |
+| case_no | int | NOT NULL | 문제 안 케이스 번호(`testcases.order_no`). 입력과 기대 출력은 조회할 때 문제에서 읽는다 |
+| verdict | varchar(8) | NOT NULL, CHECK | `submission_case_results.verdict`와 같은 값 |
+| cpu_time_ms | int | NULL | API `timeMs` |
+| actual_output | text | NULL | 1KB까지 |
+| stderr | text | NULL | 표준 에러의 마지막 4KB. API `errorMessage`. 에러 출력이 없으면 NULL |
+
+`UNIQUE (run_id, case_no)`. 공개 케이스만 실행하므로 모든 행이 학생에게 보인다. 실행한 뒤 비공개로 바뀐 케이스의 행은 API가 내리지 않는다. 케이스를 번호로만 잇기 때문에, 실행한 뒤 하루 안에 교수가 케이스를 지우거나 순서를 바꾸면 옛 결과가 같은 번호의 새 입력·기대 출력과 함께 보일 수 있다(다시 실행하면 맞는다).
+
 ## 4. Should 테이블
 
 ### lint_policies, lint_policy_tags (S1)
@@ -381,6 +415,7 @@ ADMIN-02 응답(`submissionId, problemId, failedAt, reason, retryCount`)과 1:1�
 | JudgeResult | 제출 행을 잠그고(`SELECT … FOR UPDATE`) `status`를 본다. `DONE`은 `status`가 `DONE`이 아닐 때만, `FAILED`는 `PENDING`·`RUNNING`일 때만 반영한다(`contracts/README.md`의 멱등 규칙 표). 케이스 결과는 `UNIQUE (submission_id, testcase_id)`, 점수는 `scores.submission_id UNIQUE`로 중복 삽입 거부 |
 | 채점 실패 | `judge_failures.submission_id UNIQUE` |
 | LintResult | `lint_results.submission_id UNIQUE` |
+| RunResult | 실행 행을 잠그고 `status`를 본다. 규칙은 JudgeResult와 같다. 케이스 결과는 `UNIQUE (run_id, case_no)` |
 
 ## 6. 주요 조회와 인덱스
 
@@ -391,6 +426,8 @@ ADMIN-02 응답(`submissionId, problemId, failedAt, reason, retryCount`)과 1:1�
 | COURSE-02 수업 참여 | 참여 코드로 수업 찾기 | `courses.join_code UNIQUE` |
 | ADMIN-01 `todayJudged`, `avgJudgeTimeMs` | 오늘 `judged_at` 건수, 최근 1시간 `judged_at - submitted_at` 평균 | `submissions (judged_at)` |
 | ADMIN-02 실패 이력 | 최신순, 페이지 | `judge_failures (failed_at DESC)` |
+| SUB-08 실행 간격 제한 | 학생의 마지막 실행 요청 | `runs (student_id, requested_at DESC)` |
+| SUB-08 하루 지난 실행 기록 삭제 | `requested_at`이 기준 시각 전인 행 | `runs (requested_at)` |
 
 큐 적재량과 워커(소비자) 수(ADMIN-01)는 DB가 아니라 RabbitMQ 관리 API에서 읽는다.
 

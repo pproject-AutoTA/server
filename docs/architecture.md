@@ -31,6 +31,8 @@ flowchart LR
 3. `lint-worker`가 `lint.queue`에서 꺼내 허용 요소를 검사하고 FLAG 결과를 `result.queue`로 보낸다. core-api는 이 결과를 기다리지 않는다. 판정은 LintResult 없이 확정된다.
 4. core-api가 `result.queue`를 받아 저장한다. 큐는 at-least-once라 같은 메시지가 두 번 올 수 있다. 중복 제거 키는 `submission_id`만이 아니라 **`(submission_id, 결과 종류)`**다. 제출 하나에 JudgeStarted·JudgeResult·LintResult가 따로 오기 때문이다. 중복 제거는 DB 제약(유니크) 또는 상태 전이 조건으로 한다(`contracts/README.md`, `docs/erd.md` §5).
 
+제출 전 코드 실행(SUB-08)은 같은 경로를 큐만 바꿔 탄다. core-api가 공개 테스트케이스만 실어 `run.queue`에 넣고, judge-worker가 같은 채점 이미지로 돌린 뒤 `RunStarted`·`RunResult`를 `run.result.queue`로 보낸다. 큐를 나눈 것은 실행 요청이 몰려도 제출 채점이 밀리지 않게 하기 위해서다. 워커는 `judge.queue`가 비어 있을 때만 실행을 시작한다. 실행은 재시도하지 않고 성적·제출 이력에 남지 않는다(`contracts/README.md` "코드 실행"). 그림에는 넣지 않았다.
+
 워커는 core-api를 호출하지 않는다. 의존은 core-api → 큐 → 워커 → 큐 → core-api 한 방향이다.
 
 ## 2. 서비스
@@ -62,10 +64,10 @@ core-api/src/main/java/com/autota/server/
 
 | 패키지 | 하는 일 |
 | --- | --- |
-| `consumer` | `judge.queue` 소비, 실패 재시도, 반복 실패는 DLQ로 격리 |
+| `consumer` | `judge.queue` 소비, 실패 재시도, 반복 실패는 DLQ로 격리. `run.queue` 소비(재시도 없음, 제출이 있으면 양보) |
 | `runner` | `JudgeRunner` 인터페이스. `DockerRunner`(로컬), `KubernetesRunner`(운영). `judge.runner` 설정값으로 선택 |
 | `judge` | 테스트케이스 그룹별 실행, 출력 비교, AC·WA·TLE·MLE·RE 판정, CPU 시간·메모리 측정 |
-| `publisher` | `result.queue`로 JudgeResult 발행 |
+| `publisher` | `result.queue`로 JudgeResult, `run.result.queue`로 RunResult 발행 |
 
 제출 1건 = 채점 컨테이너(운영에서는 K8s Job) 1개이고, 테스트케이스는 그 안에서 모두 실행한다. 결과는 컨테이너의 표준 출력으로 받고, 메모리 초과는 컨테이너 종료 상태(OOMKilled)로 구분한다.
 
@@ -80,8 +82,10 @@ RabbitMQ 하나를 세 서비스가 같이 쓴다. 운영 브로커는 **클러�
 | `result.queue` | judge-worker, lint-worker | core-api | `JudgeStarted`, `JudgeResult`, `LintResult` |
 | `judge.dlq` | 브로커 (delivery-limit 초과) | core-api | 한도를 넘긴 `JudgeRequest`. `FAILED` 처리 |
 | `lint.dlq`, `result.dlq` | 브로커 | 소비 안 함 | 관리 UI에서 확인 |
+| `run.queue` | core-api | judge-worker | `RunRequest` (코드 실행) |
+| `run.result.queue` | judge-worker | core-api | `RunStarted`, `RunResult` |
 
-큐는 모두 quorum 타입이고 `delivery-limit` 3, dead letter는 `at-least-once`다. 큐·exchange는 서비스가 선언하지 않고 RabbitMQ definitions(compose, `infra/ec2/`)로 만든다. 채점 자체가 실패하면 judge-worker가 `basic.reject`로 돌려보내다가 4회째에 `JudgeResult FAILED`를 보낸다. 자세한 규칙은 `contracts/README.md`.
+큐는 모두 quorum 타입이다. 코드 실행의 두 큐(`run.queue`는 `delivery-limit` 1·TTL 60초, `run.result.queue`는 `delivery-limit` 3·TTL 5분, dead letter 없음)를 빼면 `delivery-limit` 3, dead letter는 `at-least-once`다. 큐·exchange는 서비스가 선언하지 않고 RabbitMQ definitions(compose, `infra/ec2/`)로 만든다. 채점 자체가 실패하면 judge-worker가 `basic.reject`로 돌려보내다가 4회째에 `JudgeResult FAILED`를 보낸다. 자세한 규칙은 `contracts/README.md`.
 
 메시지 필드 정의와 예시는 `contracts/`에 둔다. 각 서비스는 그 정의를 보고 자기 폴더에 record(또는 dataclass)를 복사해 쓴다. 필드는 추가만 하고, 삭제·이름 변경은 A·B 합의 후 별도 PR로 한다.
 
