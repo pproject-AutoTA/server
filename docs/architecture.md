@@ -114,15 +114,15 @@ NetworkPolicy는 정책을 지원하는 네트워크 플러그인이 없으면 �
 
 | 구성 요소 | 어디서 |
 | --- | --- |
-| core-api, judge-worker, lint-worker | compose 서비스 |
+| core-api, judge-worker | compose 서비스. lint-worker는 코드가 들어오면 추가한다 |
 | RabbitMQ | compose 서비스 |
-| PostgreSQL | compose 서비스 (`sql/schema.sql`, `sql/seed.sql`로 초기화) |
+| PostgreSQL | compose 서비스. `sql/`의 `*.sql`로 초기화한다. `sql/schema.sql`이 들어오기 전까지 테이블은 compose의 core-api가 뜰 때 Hibernate가 만든다(`ddl-auto: update`를 compose가 준다). `sql/seed.sql`도 아직 없어서 처음 띄우면 계정이 없다 |
 | judge-image | compose가 먼저 빌드한다. judge-worker가 기동 전에 이미지가 있어야 한다 |
 | 채점 컨테이너 | judge-worker가 호스트 Docker 소켓(`/var/run/docker.sock`)을 마운트해 호스트 Docker로 띄운다 |
 
 Docker 소켓 마운트는 호스트 root 권한과 같다. 로컬 전용이고 운영에는 없다. judge-worker가 컨테이너 안에서 호스트 Docker에 bind mount를 요청하면 경로가 호스트 기준이어야 해서 꼬인다. 학생 코드와 입력은 bind mount 대신 채점 컨테이너의 표준 입력으로 넘긴다. `JudgeRequest` JSON을 그대로 넣고, 케이스별 결과를 표준 출력에서 한 줄씩 읽는다(`judge-image/README.md`).
 
-프로파일은 `dev`. 설정값은 `.env`에서 환경 변수로 주입한다(키 목록은 `.env.example`).
+compose 안의 서비스는 프로파일 없이 `application.yml`로 뜨고, 로컬에서 달라지는 값(호스트 이름, 계정, `ddl-auto`, CORS, JWT, 채점 이미지 이름)만 compose가 환경 변수로 덮어쓴다. 계정 값은 `.env`에서 읽는다(키 목록은 `.env.example`). core-api를 IDE에서 직접 띄울 때는 `docker compose up -d --scale core-api=0`으로 compose 쪽을 뺀다. 둘을 같이 띄우면 8080이 겹치고, 포트를 바꿔도 두 인스턴스가 `result.queue`를 나눠 받는다.
 
 ### 운영 (Azure AKS)
 
@@ -149,7 +149,7 @@ Docker 소켓 마운트는 호스트 root 권한과 같다. 로컬 전용이고 
 | DB | compose postgres | Supabase |
 | 브로커 | compose RabbitMQ (5672) | 학교 EC2 RabbitMQ (AMQPS 5671) |
 | 네트워크 차단 | `--network none` | NetworkPolicy 기본 거부 |
-| 설정 | `application-dev.yml` + `.env` | 환경 변수(Spring 표준 이름) + K8s Secret. 이미지에는 `application.yml`만 들어간다 |
+| 설정 | `application.yml` + compose 환경 변수(`.env`) | 환경 변수(Spring 표준 이름) + K8s Secret. 이미지에는 `application.yml`만 들어간다 |
 
 ## 6. 인프라와 배포
 
