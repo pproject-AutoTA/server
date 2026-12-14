@@ -12,7 +12,7 @@ final class RunLimits {
     /** 실행 스크립트의 벽시계 상한과 같은 식이다: 제한 × 3 + 2초 (judge-image/run.py). */
     private static final int WALL_FACTOR = 3;
     private static final Duration WALL_EXTRA = Duration.ofSeconds(2);
-    /** 케이스 결과 한 줄은 수 KB다. 이보다 길면 정상 출력이 아니다. */
+    /** 케이스 결과 한 줄은 수십 KB까지다(출력 1KB, 코드 실행은 표준 에러 4KB가 JSON으로 늘어난다). 이보다 길면 정상 출력이 아니다. */
     static final int STDOUT_LIMIT = 16 << 20;
 
     private RunLimits() {

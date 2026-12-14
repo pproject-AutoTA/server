@@ -44,7 +44,8 @@ public record JudgeResult(
 
     public static JudgeResult done(long submissionId, int attempt, String workerId, Instant judgedAt,
                                    Verdict verdict, List<CaseResult> cases) {
-        return new JudgeResult(submissionId, Status.DONE, attempt, workerId, judgedAt, verdict, cases, null);
+        return new JudgeResult(submissionId, Status.DONE, attempt, workerId, judgedAt, verdict,
+                cases.stream().map(CaseResult::withoutStderr).toList(), null);
     }
 
     public static JudgeResult failed(long submissionId, int attempt, String workerId, Instant judgedAt,

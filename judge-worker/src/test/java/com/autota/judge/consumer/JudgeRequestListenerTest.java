@@ -51,7 +51,7 @@ class JudgeRequestListenerTest {
     @BeforeEach
     void setUp() {
         listener = new JudgeRequestListener(runner, new ResultAssembler(Fixtures.MAPPER), publisher,
-                Fixtures.MAPPER, "worker-1");
+                new RunnerGate(), Fixtures.MAPPER, "worker-1");
     }
 
     private Message message(byte[] body, Long deliveryCount, boolean redelivered) {

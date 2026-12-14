@@ -18,6 +18,8 @@ spring:
         prefetch: 1
         concurrency: 1
         max-concurrency: 1
+        # 브로커에 큐가 아직 없어도 리스너를 죽이지 않고 다시 붙는다. run.queue가 없는 브로커에서도 제출 채점은 돈다.
+        missing-queues-fatal: false
 
 # 업무용 HTTP는 없다. 헬스 체크만 받는다(/actuator/health).
 server:
@@ -43,6 +45,12 @@ judge:
   run-margin: 30s
   # 결과 발행 뒤 브로커 확인을 기다리는 시간.
   confirm-timeout: 5s
+  # 코드 실행(run.queue, SUB-08).
+  run:
+    # 요청한 지 이보다 오래된 실행은 시작하지 않고 버린다. run.queue의 x-message-ttl과 같다. core-api는 5초 뒤 실패로 돌린다.
+    max-age: 60s
+    # 제출 채점에 양보하며 기다릴 때 다시 확인하는 간격.
+    yield-interval: 500ms
   # runner가 kubernetes일 때만 쓴다.
   kubernetes:
     kubectl-command: kubectl
