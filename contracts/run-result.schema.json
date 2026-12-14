@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/pproject-AutoTA/server/contracts/run-result.schema.json",
+  "title": "RunResult",
+  "description": "judge-worker -> run.result.queue -> core-api. 전 케이스 실행 완료(DONE) 또는 실행 실패(FAILED). 실행은 재시도하지 않으므로 attempt가 없다.",
+  "type": "object",
+  "required": ["runId", "status", "workerId", "finishedAt"],
+  "properties": {
+    "runId": { "type": "integer", "minimum": 1 },
+    "status": { "type": "string", "enum": ["DONE", "FAILED"] },
+    "workerId": { "type": "string" },
+    "finishedAt": { "type": "string", "format": "date-time" },
+    "cases": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["no", "verdict"],
+        "properties": {
+          "no": { "type": "integer", "minimum": 1 },
+          "verdict": {
+            "type": "string",
+            "enum": ["AC", "WA", "TLE", "MLE", "RE", "SKIPPED"],
+            "description": "SKIPPED는 앞 케이스에서 컨테이너가 죽어 실행하지 못한 케이스"
+          },
+          "cpuTimeMs": { "type": "integer", "minimum": 0, "description": "케이스 프로세스 CPU 시간(user+sys). SKIPPED면 생략" },
+          "memoryKb": { "type": "integer", "minimum": 0, "description": "케이스 프로세스 최대 RSS. SKIPPED면 생략" },
+          "actualOutput": { "type": "string", "maxLength": 1024, "description": "실제 출력 앞 1KB" },
+          "stderr": { "type": "string", "maxLength": 4096, "description": "학생 코드의 표준 에러 마지막 4KB. Python traceback이 여기 들어 있다. SKIPPED면 생략" }
+        }
+      }
+    },
+    "error": {
+      "type": "object",
+      "required": ["code", "message"],
+      "properties": {
+        "code": {
+          "type": "string",
+          "enum": ["RUNNER_ERROR", "IMAGE_NOT_FOUND", "SCHEDULE_TIMEOUT", "INTERNAL"],
+          "description": "뜻은 JudgeResult.error.code와 같다"
+        },
+        "message": { "type": "string", "maxLength": 2000, "description": "워커가 남긴 메시지. 학생에게는 보이지 않는다" }
+      }
+    }
+  },
+  "oneOf": [
+    {
+      "properties": { "status": { "const": "DONE" } },
+      "required": ["cases"],
+      "not": { "required": ["error"] }
+    },
+    {
+      "properties": { "status": { "const": "FAILED" } },
+      "required": ["error"],
+      "not": { "required": ["cases"] }
+    }
+  ]
+}

@@ -86,9 +86,12 @@ class VerdictTest(unittest.TestCase):
         self.assertEqual(results[1]["actualOutput"], "a\n")
 
     def test_contract_example(self):
-        # JudgeRequest 예시를 그대로 넣고, 출력 한 줄이 JudgeResult.cases 원소의 필드와 같은지 본다.
+        # JudgeRequest 예시를 그대로 넣고, 출력 한 줄이 RunResult.cases 원소의 필드와 같은지 본다.
+        # JudgeResult.cases는 여기서 stderr만 뺀 것이다(judge-worker가 뺀다).
         request = (CONTRACTS / "examples" / "judge-request.json").read_bytes()
-        example = json.loads((CONTRACTS / "examples" / "judge-result-done.json").read_text("utf-8"))
+        example = json.loads((CONTRACTS / "examples" / "run-result-done.json").read_text("utf-8"))
+        judge_example = json.loads((CONTRACTS / "examples" / "judge-result-done.json").read_text("utf-8"))
+        self.assertEqual(set(example["cases"][0]) - {"stderr"}, set(judge_example["cases"][0]))
         done = run_container(request, 128)
         self.assertEqual(done.returncode, 0, done.stderr)
         results = [json.loads(line) for line in done.stdout.decode().splitlines()]
@@ -195,6 +198,53 @@ class VerdictTest(unittest.TestCase):
         done = run_container(json.dumps(request).encode())
         results = [json.loads(line) for line in done.stdout.decode().splitlines()]
         self.assertEqual([(r["no"], r["actualOutput"]) for r in results], [(1, "a\n"), (2, "b\n")])
+
+    def test_stderr_carries_traceback_with_line_number(self):
+        code = """\
+            a, b = map(int, input().split())
+            print(a + c)
+        """
+        results = judge(code, [("1 2\n", "3\n")])
+        self.assertEqual(verdicts(results), ["RE"])
+        self.assertIn('File "/work/main.py", line 2', results[0]["stderr"])
+        self.assertTrue(results[0]["stderr"].rstrip().endswith("NameError: name 'c' is not defined"))
+
+    def test_stderr_reports_syntax_error_line(self):
+        results = judge("a = 1\nprint(1 +\n", [("", "")])
+        self.assertEqual(verdicts(results), ["RE"])
+        self.assertIn("line 2", results[0]["stderr"])
+        self.assertIn("SyntaxError", results[0]["stderr"])
+
+    def test_stderr_is_empty_when_nothing_written(self):
+        results = judge(ECHO, [("a\n", "a\n")])
+        self.assertEqual(results[0]["stderr"], "")
+
+    def test_stderr_keeps_last_4kb_and_is_valid_text(self):
+        code = """\
+            import sys
+            sys.stderr.write("가" * 5000)
+            sys.stderr.flush()
+            sys.stderr.buffer.write(b"\\x00\\xff")
+            sys.stderr.buffer.flush()
+            sys.stderr.write("END")
+        """
+        results = judge(code, [("", "")])
+        stderr = results[0]["stderr"]
+        self.assertEqual(verdicts(results), ["AC"])
+        self.assertLessEqual(len(stderr.encode()), 4096)
+        self.assertTrue(stderr.endswith("��END"), stderr[-10:])
+        self.assertNotIn("\x00", stderr)
+
+    def test_stderr_is_per_case(self):
+        code = """\
+            import sys
+            n = int(input())
+            if n == 2:
+                sys.stderr.write("second only")
+            print(n)
+        """
+        results = judge(code, [("1\n", "1\n"), ("2\n", "2\n"), ("3\n", "3\n")])
+        self.assertEqual([r["stderr"] for r in results], ["", "second only", ""])
 
     def test_bad_request_exits_2(self):
         for body in (b"not json", b"{}", json.dumps({"code": "", "cpuTimeLimitMs": 1, "memoryLimitMb": 1, "testcases": []}).encode()):

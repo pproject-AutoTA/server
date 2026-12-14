@@ -1,0 +1,24 @@
+{
+  "runId": 15,
+  "status": "DONE",
+  "workerId": "judge-worker-7c9d4-x2k1p",
+  "finishedAt": "2026-12-14T06:08:04Z",
+  "cases": [
+    {
+      "no": 1,
+      "verdict": "RE",
+      "cpuTimeMs": 14,
+      "memoryKb": 14164,
+      "actualOutput": "",
+      "stderr": "Traceback (most recent call last):\n  File \"/work/main.py\", line 2, in <module>\n    print(a + c)\n              ^\nNameError: name 'c' is not defined\n"
+    },
+    {
+      "no": 2,
+      "verdict": "RE",
+      "cpuTimeMs": 14,
+      "memoryKb": 14160,
+      "actualOutput": "",
+      "stderr": "Traceback (most recent call last):\n  File \"/work/main.py\", line 2, in <module>\n    print(a + c)\n              ^\nNameError: name 'c' is not defined\n"
+    }
+  ]
+}

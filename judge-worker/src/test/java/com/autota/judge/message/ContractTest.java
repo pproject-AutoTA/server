@@ -84,4 +84,63 @@ class ContractTest {
             assertThat(validate("judge-result.schema.json", result)).as(example).isEmpty();
         }
     }
+
+    @Test
+    void 제출_채점_결과에는_표준_에러를_싣지_않는다() throws IOException {
+        List<CaseResult> cases = List.of(new CaseResult(1, Verdict.RE, 20, 14540, "", "Traceback ..."));
+        JudgeResult done = JudgeResult.done(342, 1, "worker-1", AT, Verdict.RE, cases);
+
+        assertThat(validate("judge-result.schema.json", done)).isEmpty();
+        assertThat(new String(Fixtures.json(done), StandardCharsets.UTF_8)).doesNotContain("stderr");
+    }
+
+    @Test
+    void RunStarted는_스키마를_통과한다() throws IOException {
+        assertThat(validate("run-started.schema.json", new RunStarted(15, "worker-1", AT))).isEmpty();
+    }
+
+    @Test
+    void 실행_DONE_결과는_스키마를_통과하고_표준_에러를_싣는다() throws IOException {
+        List<CaseResult> cases = List.of(
+                new CaseResult(1, Verdict.RE, 20, 14540, "", "NameError: name 'c' is not defined\n"),
+                CaseResult.withoutMeasure(2, Verdict.SKIPPED));
+        RunResult done = RunResult.done(15, "worker-1", AT, cases);
+
+        assertThat(validate("run-result.schema.json", done)).isEmpty();
+        String json = new String(Fixtures.json(done), StandardCharsets.UTF_8);
+        assertThat(json).contains("\"stderr\":\"NameError").doesNotContain("\"error\"").doesNotContain("null");
+        assertThat(json).contains("\"finishedAt\":\"2026-11-20T06:08:04Z\"");
+    }
+
+    @Test
+    void 실행_FAILED_결과는_스키마를_통과한다() throws IOException {
+        RunResult failed = RunResult.failed(16, "worker-1", AT, ErrorCode.SCHEDULE_TIMEOUT, "x".repeat(5000));
+
+        assertThat(validate("run-result.schema.json", failed)).isEmpty();
+        assertThat(new String(Fixtures.json(failed), StandardCharsets.UTF_8)).doesNotContain("\"cases\"");
+        assertThat(failed.error().message()).hasSize(2000);
+    }
+
+    @Test
+    void 계약의_실행_요청_예시를_읽는다() throws IOException {
+        byte[] example = Files.readAllBytes(CONTRACTS.resolve("examples/run-request.json"));
+
+        RunRequest request = Fixtures.MAPPER.readValue(example, RunRequest.class);
+
+        assertThat(request.violation()).isNull();
+        assertThat(request.runId()).isEqualTo(15L);
+        assertThat(request.toJudgeRequest().caseNumbers()).containsExactly(1, 2);
+    }
+
+    @Test
+    void 계약의_실행_결과_예시와_같은_모양으로_쓴다() throws IOException {
+        for (String example : List.of("run-result-done.json", "run-result-failed.json")) {
+            RunResult result = Fixtures.MAPPER.readValue(
+                    Files.readAllBytes(CONTRACTS.resolve("examples").resolve(example)), RunResult.class);
+            assertThat(validate("run-result.schema.json", result)).as(example).isEmpty();
+        }
+        RunStarted started = Fixtures.MAPPER.readValue(
+                Files.readAllBytes(CONTRACTS.resolve("examples/run-started.json")), RunStarted.class);
+        assertThat(validate("run-started.schema.json", started)).isEmpty();
+    }
 }

@@ -20,6 +20,10 @@ spring:
     # 채점 요청이 큐에 들어갔는지 확인받는다(JudgePublisher). 큐가 없어 버려지는 경우도 돌려받는다.
     publisher-confirm-type: correlated
     publisher-returns: true
+    listener:
+      simple:
+        # 브로커에 큐가 아직 없어도 기동을 실패시키지 않고 다시 붙는다. 큐는 브로커의 definitions가 만든다.
+        missing-queues-fatal: false
   jpa:
     open-in-view: false # API 서버라 요청이 끝날 때까지 DB 연결을 잡고 있지 않는다
 

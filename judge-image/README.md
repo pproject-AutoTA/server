@@ -14,10 +14,10 @@ bind mount나 파일 복사를 쓰지 않는 이유: judge-worker가 컨테이�
 
 ## 출력
 
-케이스가 끝날 때마다 표준 출력에 한 줄씩 쓴다. `no` 오름차순이고, 한 줄의 모양은 `JudgeResult.cases`의 원소와 같다.
+케이스가 끝날 때마다 표준 출력에 한 줄씩 쓴다. `no` 오름차순이고, 한 줄의 모양은 `RunResult.cases`의 원소와 같다(`JudgeResult.cases`의 원소에 `stderr`를 더한 것).
 
 ```json
-{"no": 1, "verdict": "AC", "cpuTimeMs": 20, "memoryKb": 11480, "actualOutput": "YES\n"}
+{"no": 1, "verdict": "AC", "cpuTimeMs": 20, "memoryKb": 11480, "actualOutput": "YES\n", "stderr": ""}
 ```
 
 | 종료 코드 | 뜻 | judge-worker가 할 일 |
@@ -27,7 +27,7 @@ bind mount나 파일 복사를 쓰지 않는 이유: judge-worker가 컨테이�
 | 3 | 스크립트 내부 오류. 표준 에러에 traceback | 채점 실패(재시도) |
 | 그 외 (137 등) | 컨테이너가 도중에 죽음 | 받은 줄까지는 그대로 쓰고, 다음 케이스는 종료 원인대로(OOMKilled → `MLE`, 그 외 → `RE`), 나머지는 `SKIPPED` |
 
-학생 코드의 표준 에러는 내보내지 않는다. 컨테이너의 표준 에러에는 스크립트 자신의 오류만 나온다.
+학생 코드의 표준 에러는 케이스 결과의 `stderr`에 싣는다. 컨테이너의 표준 에러에는 스크립트 자신의 오류만 나온다. judge-worker는 `stderr`를 코드 실행(SUB-08) 결과에만 싣고 제출 채점 결과에서는 뺀다. 비공개 케이스의 입력이 에러 메시지로 새지 않게 하려는 것이다.
 
 ## 판정
 
@@ -45,6 +45,7 @@ bind mount나 파일 복사를 쓰지 않는 이유: judge-worker가 컨테이�
 - **메모리**: 두 겹으로 건다. 케이스 프로세스에 `RLIMIT_AS`를 제한값으로 걸고(가상 주소 공간 기준이라 RSS가 제한에 닿기 전에 `MemoryError`가 난다), 컨테이너 cgroup의 메모리 사용량(`memory.current` − 파일 캐시)도 10ms마다 본다. memfd·tmpfs 파일·공유 메모리·여러 프로세스로 나눠 쓴 메모리는 `RLIMIT_AS`와 RSS에 잡히지 않고 뒤쪽에만 잡힌다. `memoryKb`는 `wait4`의 `ru_maxrss`이고, 바닥값은 `run.py`의 RSS(약 11~14MB)다.
 - **MLE·TLE 표시의 한계**: 실패한 제출이 표준 에러 마지막 줄을 `MemoryError`로 꾸미면 RE 대신 MLE로 나온다. 실패 종류의 표시만 바뀌고 AC가 되지는 않는다.
 - **`actualOutput`**: 표준 출력 앞 1KB(바이트 기준, 글자 중간에서 자르지 않는다). NUL 문자는 U+FFFD로 바꾼다.
+- **`stderr`**: 표준 에러 마지막 4KB(바이트 기준). Python traceback은 끝에 있으므로 뒤를 남긴다. 학생 코드는 `/work/main.py`로 실행하므로 traceback의 `line N`이 제출한 코드의 줄 번호다. 시간·메모리 초과로 끊긴 케이스는 traceback이 없을 수 있다.
 
 ## 띄울 때 걸어야 하는 옵션
 

@@ -1,0 +1,10 @@
+{
+  "runId": 16,
+  "status": "FAILED",
+  "workerId": "judge-worker-7c9d4-x2k1p",
+  "finishedAt": "2026-12-14T06:09:10Z",
+  "error": {
+    "code": "SCHEDULE_TIMEOUT",
+    "message": "Job이 60초 안에 시작하지 못했다"
+  }
+}

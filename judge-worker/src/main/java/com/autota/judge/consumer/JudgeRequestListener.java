@@ -41,14 +41,16 @@ public class JudgeRequestListener {
     private final JudgeRunner runner;
     private final ResultAssembler assembler;
     private final ResultPublisher publisher;
+    private final RunnerGate gate;
     private final ObjectMapper objectMapper;
     private final String workerId;
 
     public JudgeRequestListener(JudgeRunner runner, ResultAssembler assembler, ResultPublisher publisher,
-                                ObjectMapper objectMapper, @Value("${judge.worker-id}") String workerId) {
+                                RunnerGate gate, ObjectMapper objectMapper, @Value("${judge.worker-id}") String workerId) {
         this.runner = runner;
         this.assembler = assembler;
         this.publisher = publisher;
+        this.gate = gate;
         this.objectMapper = objectMapper;
         this.workerId = workerId;
     }
@@ -68,12 +70,23 @@ public class JudgeRequestListener {
         int attempt = attempt(message.getMessageProperties());
         long submissionId = request.submissionId();
         try {
-            publisher.started(new JudgeStarted(submissionId, attempt, workerId, now()));
-            JudgeResult result = judge(request, message.getBody(), attempt);
+            JudgeResult result;
+            // 코드 실행(run.queue)이 컨테이너를 쓰는 중이면 끝날 때까지 기다린다.
+            gate.enter();
+            try {
+                publisher.started(new JudgeStarted(submissionId, attempt, workerId, now()));
+                result = judge(request, message.getBody(), attempt);
+            } finally {
+                gate.leave();
+            }
             publisher.result(result);
             channel.basicAck(tag, false);
             log.info("제출 {} 채점 끝: status={} verdict={} attempt={}",
                     submissionId, result.status(), result.verdict(), attempt);
+        } catch (InterruptedException e) {
+            // 워커가 내려가는 중이다. 다른 워커가 받도록 돌려보낸다.
+            Thread.currentThread().interrupt();
+            channel.basicReject(tag, true);
         } catch (RetryLater e) {
             // basic.nack는 delivery-count를 올리지 않아 한도가 걸리지 않는다. 반드시 reject를 쓴다.
             channel.basicReject(tag, true);

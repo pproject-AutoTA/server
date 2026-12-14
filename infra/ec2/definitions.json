@@ -74,6 +74,28 @@
       "durable": true,
       "auto_delete": false,
       "arguments": { "x-queue-type": "quorum" }
+    },
+    {
+      "name": "run.queue",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-queue-type": "quorum",
+        "x-delivery-limit": 1,
+        "x-message-ttl": 60000
+      }
+    },
+    {
+      "name": "run.result.queue",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-queue-type": "quorum",
+        "x-delivery-limit": 3,
+        "x-message-ttl": 300000
+      }
     }
   ],
   "bindings": [

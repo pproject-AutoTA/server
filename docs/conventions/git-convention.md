@@ -66,6 +66,7 @@ git commit -m "<type>(<scope>): <subject> (#issue)"
 | assignment | 과제, 마감 |
 | problem | 문제, 테스트케이스, 허용 요소 정책 |
 | submission | 제출, 채점 결과 저장, 큐 발행·결과 리스너 |
+| run | 제출 전 코드 실행, 실행 결과 저장, 큐 발행·결과 리스너 |
 | admin | 시스템 현황, 채점 실패 이력 |
 | global | 공통 응답, 예외·에러코드, 보안 필터, 설정 |
 
@@ -197,7 +198,7 @@ AI 에이전트에게 커밋·브랜치·PR을 맡길 때도 이 순서대로 �
 
 | 바뀐 경로 | scope |
 | --- | --- |
-| `core-api/.../domain/{도메인}/` | 도메인명 (auth, user, course, assignment, problem, submission, admin) |
+| `core-api/.../domain/{도메인}/` | 도메인명 (auth, user, course, assignment, problem, submission, run, admin) |
 | `core-api/.../global/` | global |
 | `judge-worker/` | judge |
 | `judge-image/` | judge-image |

@@ -6,7 +6,7 @@
 | --- | --- |
 | `docker-compose.yml` | RabbitMQ 4.3, 포트, 계정 3개 |
 | `rabbitmq.conf` | TLS 설정. 평문 AMQP는 닫는다 |
-| `definitions.json` | 큐 6개와 `autota.dlx`. `infra/local/rabbitmq/definitions.json`과 같은 내용이어야 한다 |
+| `definitions.json` | 큐 8개와 `autota.dlx`. `infra/local/rabbitmq/definitions.json`과 같은 내용이어야 한다 |
 | `.env.example` | 계정 값의 키 이름 |
 
 계정 값(`.env`)과 인증서(`certs/`)는 EC2에만 둔다. 저장소에 올리지 않는다.
@@ -111,7 +111,7 @@ EC2 안에서.
 # 리스너: 5671(amqp/ssl), 15671(https), 15672(http)가 나오고 5672는 없어야 한다
 docker compose exec rabbitmq rabbitmq-diagnostics -q listeners
 
-# 큐 6개가 모두 quorum인지
+# 큐 8개가 모두 quorum인지
 docker compose exec rabbitmq rabbitmqctl -q list_queues name type
 
 # 인증서: "Verify return code: 0 (ok)"
@@ -137,7 +137,7 @@ ssh -L 15672:localhost:15672 <계정>@<공인 IP>
 | --- | --- |
 | 계정 비밀번호 | `.env`를 고치고 `docker compose up -d --force-recreate`. 서비스의 K8s Secret도 같이 바꾼다 |
 | 계정 이름 | 위와 같다. 다만 옛 계정은 남으므로 `rabbitmqctl delete_user <이름>`으로 지운다 |
-| 큐 추가 | `definitions.json`(로컬 것도 같이)을 고치고 `--force-recreate` |
+| 큐 추가 | `definitions.json`(로컬 것도 같이)을 고치고 `--force-recreate`. 큐를 쓰는 서비스를 배포하기 전에 한다 |
 | 기존 큐의 인자 | 큐를 지우고 다시 만들어야 한다. 쌓인 메시지가 사라지므로 큐가 비었을 때 한다 |
 | 인증서 갱신 | 2번의 서버 인증서 부분만 다시 하고 `--force-recreate`. CA를 새로 만들면 서비스의 `ca.pem`도 바꾼다 |
 | 탄력 IP를 바꿈 | ① 2번의 서버 인증서 부분을 새 IP로 다시 하고 `--force-recreate` ② `deploy/`의 브로커 주소를 새 IP로 고쳐 배포한다. CA는 그대로라 `ca.pem`은 바꾸지 않는다 |
@@ -150,5 +150,5 @@ ssh -L 15672:localhost:15672 <계정>@<공인 IP>
 
 - **EC2 1대라 단일 장애점이다.** 브로커가 내려가면 채점이 멈춘다.
 - **인증서가 2년 뒤 만료된다.** 알림은 없다. 프로젝트 기간보다 길어 따로 관리하지 않는다.
-- **지금 EC2에 올라가 있는 파일은 이 폴더보다 오래됐다.** 계정이 관리자 하나뿐이고 15671이 열려 있지 않다. 큐 6개는 같다. 계정을 셋으로 나누려면 이 폴더의 파일로 바꾸고 `.env`를 다시 채운 뒤 서비스의 `broker-secret`도 바꾼다.
+- **지금 EC2에 올라가 있는 파일은 이 폴더보다 오래됐다.** 계정이 관리자 하나뿐이고 15671이 열려 있지 않다. 큐는 이 폴더보다 2개(`run.queue`, `run.result.queue`) 적다. 이 둘이 없으면 코드 실행 요청이 500으로 끝난다(제출 채점은 그대로 된다). 계정을 셋으로 나누려면 이 폴더의 파일로 바꾸고 `.env`를 다시 채운 뒤 서비스의 `broker-secret`도 바꾼다.
 - **두 `definitions.json`이 같은지는 사람이 확인한다.** 자동으로 비교하지 않는다.
