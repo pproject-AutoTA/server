@@ -42,7 +42,7 @@ public class ProfessorAssignmentController {
      * 공개 전에는 다시 불러 시각을 바꿀 수 있고, 공개된 뒤에 부르면 COMMON-400이다.
      */
     @ApiException({ErrorCode.ASSIGNMENT_NOT_FOUND, ErrorCode.COURSE_FORBIDDEN})
-    @PatchMapping("/professor/assignments/{assignmentId}/score-release")
+    @PostMapping("/professor/assignments/{assignmentId}/release")
     public ApiResponse<ScoreReleaseResponse> releaseScores(@AuthenticationPrincipal AuthUser authUser,
                                                            @Valid @RequestBody(required = false) ScoreReleaseRequest request,
                                                            @PathVariable Long assignmentId) {
