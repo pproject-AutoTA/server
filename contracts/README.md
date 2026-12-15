@@ -51,6 +51,26 @@ core-api와 judge-worker·lint-worker가 만나는 유일한 접점이다. 여�
 - `actualOutput`은 1KB(1024바이트)에서 자른다. 출력이 1MB를 넘어 끊긴 케이스는 `RE`.
 - FLAG는 verdict가 아니다. `LintResult.flagged`로 따로 온다.
 
+### pytest 채점 (`judgeMode: PYTEST`)
+
+교수가 올린 pytest 파일의 테스트 함수 하나가 케이스 하나다(PROB-09, SUB-05). `judgeMode`가 없는 요청은 지금까지처럼 표준 입출력으로 채점한다.
+
+- 요청에는 `publicTestCode`·`hiddenTestCode` 중 하나 이상이 있고, 케이스마다 `name`(함수 이름)과 `isPublic`(어느 파일의 함수인지)이 있다. 필수 필드인 `input`·`expectedOutput`에는 빈 문자열을 싣는다.
+- 제출 코드는 `solution.py`가 되고 테스트는 `from solution import ...`로 불러 쓴다. 케이스마다 새 프로세스에서 그 함수 하나만 실행하고, 그 케이스가 속한 테스트 파일만 컨테이너에 둔다.
+
+| verdict | 조건 |
+| --- | --- |
+| `AC` | 테스트가 통과 |
+| `WA` | 단언 실패(`assert`, `pytest.fail`, `pytest.raises` 불일치) |
+| `RE` | 그 밖의 예외, import·문법 오류, 일부라도 건너뜀(skip·xfail), 테스트 도중 프로세스 종료 |
+| `TLE` `MLE` `SKIPPED` | 기존 방식과 같다 |
+
+- `actualOutput`은 실패 메시지 앞 1KB이고, 통과하면 빈 문자열이다. 학생 코드가 출력한 글자는 싣지 않는다.
+- `tamperSuspected`: 통과한 첫 케이스를 한 번 더 실행하면서 테스트가 끝난 뒤 반드시 실패시킨다. 그래도 통과로 나오면 `true`다. 통과한 케이스가 없으면 확인하지 않고 `false`다. 판정은 바꾸지 않으며 교수만 본다. 테스트와 학생 코드가 한 프로세스라 모든 조작을 잡지는 못한다(`__eq__`가 항상 참인 객체를 돌려주는 코드 등).
+- 테스트 하나에 pytest가 새로 떠서 CPU 시간 약 0.5초와 메모리 약 36MB가 기본으로 든다. core-api는 pytest 문제의 제한을 2000ms·128MB 이상으로 받는다.
+- `RunRequest`(코드 실행)에는 PYTEST가 없다.
+- **pytest를 아는 judge-worker와 judge-image를 먼저 배포하고 core-api를 나중에 배포한다.** 모르는 워커가 PYTEST 요청을 받으면 빈 입력과 빈 기대 출력으로 채점해, 함수만 정의한 제출이 모두 `AC`가 된다. 되돌릴 때는 core-api를 먼저 되돌린다. 그 전에 등록된 pytest 문제를 지우거나 마감한다. 옛 core-api는 그 문제를 입출력 비교로 보내서 같은 일이 생긴다.
+
 ### 메시지 크기
 
 `JudgeRequest`는 테스트케이스 입력·기대 출력을 그대로 담는다(워커는 DB에 접근하지 않는다). RabbitMQ 4.x의 기본 `max_message_size`는 16 MiB다. core-api는 문제 등록(PROB-02) 때 테스트케이스 입력·기대 출력 합계를 **8 MB 이하**로 제한한다 **(제안. API 명세에 없는 검증이라 A가 확정)**.
