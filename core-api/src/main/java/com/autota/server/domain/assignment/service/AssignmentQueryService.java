@@ -8,6 +8,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 
@@ -32,7 +33,8 @@ public class AssignmentQueryService {
     public AssignmentInfo getInfo(Long assignmentId) {
         return assignmentRepository.findById(assignmentId)
                 .map(a -> new AssignmentInfo(a.getCourseId(), LocalDateTime.ofInstant(a.getDueAt(), SEOUL),
-                        a.isFullscreenRequired(), a.isPasteBlocked(), a.isActivityLogged()))
+                        a.isFullscreenRequired(), a.isPasteBlocked(), a.isActivityLogged(),
+                        a.isScoreReleased(Instant.now())))
                 .orElseThrow(() -> new BusinessException(ErrorCode.ASSIGNMENT_NOT_FOUND));
     }
 }

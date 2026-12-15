@@ -56,7 +56,7 @@ erDiagram
         text title
         timestamptz due_at
         numeric late_penalty_rate "C1"
-        timestamptz score_release_at "S3"
+        timestamptz score_release_at "RES-05"
         boolean fullscreen_required "C8"
         boolean paste_blocked "C8"
         boolean activity_logged "S6"
@@ -135,7 +135,6 @@ erDiagram
         bigint submission_id FK
         numeric auto_score
         numeric final_score
-        varchar status "S3. PROVISIONAL·FINAL"
     }
     score_adjustments {
         bigint id PK
@@ -218,12 +217,12 @@ erDiagram
 | title | text | NOT NULL | |
 | due_at | timestamptz | NOT NULL | 마감. 이후 제출은 409(SUB-01) |
 | late_penalty_rate | numeric(5,2) | NULL | C1. 값이 있으면 마감 후 제출을 받고 감점 |
-| score_release_at | timestamptz | NULL | S3. 이 시각 이후 학생에게 점수 공개. 즉시 공개는 `now()` |
+| score_release_at | timestamptz | NULL | RES-05. 이 시각부터 학생에게 점수 공개. 즉시 공개는 `now()`. 마감 뒤이고 현재 이후인 시각만 받는다 |
 | fullscreen_required | boolean | NOT NULL, 기본 false | C8(PROC-01). 전체화면 필수 |
 | paste_blocked | boolean | NOT NULL, 기본 false | C8(PROC-01). 붙여넣기 차단 |
 | activity_logged | boolean | NOT NULL, 기본 false | S6(PROC-01). 과정 기록 수집 |
 
-예약 공개(S3)에서 "공개 순간 미확정 점수를 확정"하는 처리를 스케줄러로 할지, 조회 시 `score_release_at <= now()`이면 확정된 것으로 볼지는 **(미정)**.
+예약 공개는 스케줄러 없이, 조회할 때 `score_release_at <= now()`이면 공개된 것으로 본다. 공개 뒤에는 그때그때의 성적(`final_score`가 있으면 그 값, 없으면 `auto_score`)을 보여 주고 따로 저장하지 않으므로, 공개 뒤의 조정도 바로 반영된다. 공개 시각이 되기 전에는 바꿀 수 있고 공개된 뒤에는 바꿀 수 없다.
 
 ### problems
 
@@ -393,10 +392,10 @@ ADMIN-02 응답(`submissionId, problemId, failedAt, reason, retryCount`)과 1:1�
 
 | 테이블 | 컬럼 | 비고 |
 | --- | --- | --- |
-| scores | id, submission_id FK RESTRICT UNIQUE, auto_score, final_score, status, finalized_by FK users, finalized_at | `DONE`이 된 제출마다 한 행. 성적에는 학생의 마지막 제출의 행을 쓴다. `final_score`는 조정 전에는 NULL이고 그때 성적은 `auto_score`다. `status`: `PROVISIONAL` `FINAL`. 공개 시 미확정은 `auto_score`로 확정 |
+| scores | id, submission_id FK RESTRICT UNIQUE, auto_score, final_score | `DONE`이 된 제출마다 한 행. 성적에는 학생의 마지막 제출의 행을 쓴다. `final_score`는 조정 전에는 NULL이고 그때 성적은 `auto_score`다 |
 | score_adjustments | id, score_id FK RESTRICT, before_score, after_score, reason NOT NULL, adjusted_by FK users, adjusted_at | 조정마다 한 행. `before_score`는 조정 직전에 성적으로 쓰이던 값(첫 조정이면 `auto_score`). 공개 뒤 수정도 여기 남는다 |
 
-제출 검토(RES-03)와 점수 조정(RES-04)을 먼저 구현하면서 `scores`는 `id, submission_id, auto_score, final_score`만, `score_adjustments`는 전부 만들었다. `status`·`finalized_by`·`finalized_at`은 확정·공개(S3) 때 더한다.
+제출 검토(RES-03)와 점수 조정(RES-04)을 먼저 구현하면서 `scores`는 `id, submission_id, auto_score, final_score`만, `score_adjustments`는 전부 만들었다. 점수 공개(RES-05)는 `assignments.score_release_at`만으로 구현해서 `status`·`finalized_by`·`finalized_at`은 만들지 않았다. 제출마다 따로 확정하는 기능이 필요해지면 그때 더한다.
 
 `scores` 행은 `JudgeResult status=DONE`을 반영하는 트랜잭션에서 만든다. `auto_score = 100 × 통과 케이스 수 / 전체 케이스 수`(소수 둘째 자리 반올림)다. 문제마다 그룹이 1개(배점 100, `RATIO`)인 동안의 계산이고, 그룹 배점(S2)이 생기면 그룹별 합산으로 바꾼다. 조정은 마감이 지난 `DONE` 제출만 받는다. 마감 전에는 재제출로 성적 대상이 바뀔 수 있고, `FAILED`인 제출에는 `scores` 행이 없다.
 

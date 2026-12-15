@@ -34,7 +34,7 @@ public class Assignment {
     @Column(precision = 5, scale = 2)
     private BigDecimal latePenaltyRate;
 
-    /** S3. 이 시각 이후 학생에게 점수를 공개한다. Must에서는 항상 null. */
+    /** RES-05. 이 시각부터 학생에게 점수를 공개한다. 공개를 정한 적이 없으면 null. */
     private Instant scoreReleaseAt;
 
     /**
@@ -72,5 +72,14 @@ public class Assignment {
         assignment.activityLogged = activityLogged;
         assignment.createdAt = Instant.now();
         return assignment;
+    }
+
+    public void releaseScoresAt(Instant releaseAt) {
+        this.scoreReleaseAt = releaseAt;
+    }
+
+    /** 예약 공개는 따로 처리하지 않고, 조회할 때 공개 시각이 지났는지로 본다. */
+    public boolean isScoreReleased(Instant now) {
+        return scoreReleaseAt != null && !scoreReleaseAt.isAfter(now);
     }
 }

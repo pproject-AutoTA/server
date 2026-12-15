@@ -4,6 +4,7 @@ import com.autota.server.domain.submission.entity.SubmissionStatus;
 import com.autota.server.domain.submission.entity.Verdict;
 
 import io.swagger.v3.oas.annotations.media.Schema;
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -21,6 +22,10 @@ public record AssignmentResponse(
         boolean pasteBlocked,
         @Schema(description = "과정 기록 수집", example = "false")
         boolean activityLogged,
+        @Schema(description = "점수 공개 시각. 한국 시간. 공개를 정한 적이 없으면 null", example = "2026-12-21T09:00:00")
+        LocalDateTime scoreReleaseAt,
+        @Schema(description = "지금 학생에게 점수가 공개돼 있는지", example = "false")
+        boolean scoreReleased,
         /** 교수만 값, 학생은 null */
         @Schema(description = "수업 참여 학생 수. 학생에게는 null", example = "32")
         Integer studentCount,
@@ -67,7 +72,10 @@ public record AssignmentResponse(
             @Schema(description = "전체 케이스 수", example = "5")
             int totalCount,
             @Schema(example = "2026-12-10T14:30:00")
-            LocalDateTime submittedAt
+            LocalDateTime submittedAt,
+            /** 조정했으면 조정 점수, 아니면 자동 점수 */
+            @Schema(description = "점수(100점 만점). 공개 전이거나 채점이 끝나지 않았으면 null", example = "80.5")
+            BigDecimal score
     ) {
     }
 }
