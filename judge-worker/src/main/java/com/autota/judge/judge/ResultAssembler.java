@@ -32,7 +32,11 @@ public class ResultAssembler {
         this.objectMapper = objectMapper;
     }
 
-    public record Judgement(Verdict verdict, List<CaseResult> cases) {
+    /** @param tamperSuspected pytest 채점의 변조 의심. 다른 채점이거나 확인 전에 컨테이너가 죽었으면 null. */
+    public record Judgement(Verdict verdict, List<CaseResult> cases, Boolean tamperSuspected) {
+    }
+
+    private record TamperCheck(Boolean tamperSuspected) {
     }
 
     public Judgement assemble(JudgeRequest request, RunOutput output) throws RunnerException {
@@ -44,7 +48,17 @@ public class ResultAssembler {
         }
 
         List<Integer> expected = request.caseNumbers();
-        List<CaseResult> cases = new ArrayList<>(parse(output.stdoutLines(), expected));
+        List<String> lines = output.stdoutLines();
+        Boolean tamperSuspected = null;
+        // pytest 채점은 케이스 줄 뒤에 변조 확인 한 줄이 더 온다(judge-image/README.md).
+        if (request.pytest() && lines.size() == expected.size() + 1) {
+            tamperSuspected = parseTamperCheck(lines.getLast());
+            lines = lines.subList(0, expected.size());
+        } else if (request.pytest() && output.exitCode() == 0) {
+            throw RunnerException.retryable(ErrorCode.RUNNER_ERROR,
+                    "정상 종료했는데 결과 줄 수가 다르다: " + lines.size() + "/" + (expected.size() + 1));
+        }
+        List<CaseResult> cases = new ArrayList<>(parse(lines, expected));
 
         if (cases.size() < expected.size()) {
             if (output.exitCode() == 0) {
@@ -58,7 +72,19 @@ public class ResultAssembler {
                 cases.add(CaseResult.withoutMeasure(expected.get(cases.size()), Verdict.SKIPPED));
             }
         }
-        return new Judgement(overall(cases), List.copyOf(cases));
+        return new Judgement(overall(cases), List.copyOf(cases), tamperSuspected);
+    }
+
+    private Boolean parseTamperCheck(String line) throws RunnerException {
+        try {
+            TamperCheck check = objectMapper.readValue(line, TamperCheck.class);
+            if (check != null && check.tamperSuspected() != null) {
+                return check.tamperSuspected();
+            }
+        } catch (JacksonException e) {
+            throw RunnerException.retryable(ErrorCode.RUNNER_ERROR, "변조 확인 줄을 읽지 못했다", e);
+        }
+        throw RunnerException.retryable(ErrorCode.RUNNER_ERROR, "마지막 줄이 변조 확인 결과가 아니다");
     }
 
     /** 받은 줄을 케이스 결과로 읽는다. 요청의 케이스 번호 순서와 앞에서부터 맞아야 한다. */

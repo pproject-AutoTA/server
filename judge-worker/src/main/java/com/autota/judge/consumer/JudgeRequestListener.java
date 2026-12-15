@@ -108,7 +108,8 @@ public class JudgeRequestListener {
         try {
             RunOutput output = runner.run(request, body);
             Judgement judgement = assembler.assemble(request, output);
-            return JudgeResult.done(submissionId, attempt, workerId, now(), judgement.verdict(), judgement.cases());
+            return JudgeResult.done(submissionId, attempt, workerId, now(), judgement.verdict(), judgement.cases(),
+                    judgement.tamperSuspected());
         } catch (RunnerException e) {
             code = e.code();
             reason = e.getMessage();

@@ -105,6 +105,17 @@ class JudgeRequestListenerTest {
     }
 
     @Test
+    void pytest_채점의_변조_의심을_결과에_싣는다() throws Exception {
+        when(runner.run(any(), any())).thenReturn(
+                new RunOutput(0, false, List.of(AC_LINE, "{\"tamperSuspected\": true}"), ""));
+
+        listener.onMessage(message(Fixtures.json(Fixtures.pytestRequest(1)), null, false), channel);
+
+        assertThat(publishedResult().tamperSuspected()).isTrue();
+        verify(channel).basicAck(TAG, false);
+    }
+
+    @Test
     void 학생_코드가_실패해도_DONE이다() throws Exception {
         String reLine = AC_LINE.replace("AC", "RE");
         when(runner.run(any(), any())).thenReturn(new RunOutput(0, false, List.of(reLine), ""));

@@ -13,6 +13,8 @@ import org.junit.jupiter.api.condition.EnabledIf;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
@@ -76,6 +78,17 @@ class DockerRunnerTest {
         assertThat(wrong.actualOutput()).isEqualTo("2\n");
         assertThat(wrong.cpuTimeMs()).isNotNull();
         assertThat(wrong.memoryKb()).isPositive();
+    }
+
+    @Test
+    void 계약의_pytest_요청을_채점한다() throws Exception {
+        byte[] body = Files.readAllBytes(Path.of("..", "contracts", "examples", "judge-request-pytest.json"));
+        JudgeRequest request = Fixtures.MAPPER.readValue(body, JudgeRequest.class);
+
+        Judgement result = assembler.assemble(request, runner(IMAGE).run(request, body));
+
+        assertThat(result.cases()).extracting(CaseResult::verdict).containsExactly(Verdict.AC, Verdict.AC);
+        assertThat(result.tamperSuspected()).isFalse();
     }
 
     @Test
