@@ -2,7 +2,9 @@
 #   .env.example을 .env로 복사해 계정 값을 채운 뒤
 #   docker compose up -d
 # 계정 값은 저장소에 두지 않고 .env에서만 읽는다. 포트는 127.0.0.1에만 연다.
-# judge-worker까지 띄우려면 `docker compose up -d --build`. core-api 서비스는 해당 이슈에서 추가한다.
+# 서비스 이미지(core-api, judge-worker, judge-image)를 새로 빌드하려면 `docker compose up -d --build`.
+# core-api를 IDE에서 직접 띄울 때는 `docker compose up -d --scale core-api=0`으로 compose 쪽을 빼고 띄운다.
+# 둘을 같이 띄우면 8080이 겹치고, 포트를 바꿔도 두 인스턴스가 result.queue를 나눠 받는다. 이때도 처음 한 번은 core-api 이미지를 빌드한다.
 
 name: autota
 
@@ -48,6 +50,31 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+
+  core-api:
+    build: ./core-api
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/autota
+      SPRING_DATASOURCE_USERNAME: ${DB_USERNAME}
+      SPRING_DATASOURCE_PASSWORD: ${DB_PASSWORD}
+      # sql/schema.sql이 들어오기 전까지는 운영과 같이 Hibernate가 테이블을 만든다(deploy/README.md).
+      SPRING_JPA_HIBERNATE_DDL_AUTO: update
+      SPRING_RABBITMQ_HOST: rabbitmq
+      SPRING_RABBITMQ_PORT: 5672
+      SPRING_RABBITMQ_USERNAME: ${RABBITMQ_USERNAME}
+      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:3000,http://localhost:5173}
+      # .env에 값이 없으면 로컬 전용 더미 키로 뜬다(application.yml의 기본값과 같은 문자열). 값을 넣을 때는 32자 이상으로 한다.
+      JWT_SECRET: ${JWT_SECRET:-local-dev-only-jwt-secret-change-me-0123456789}
+      JWT_EXPIRES_IN_SECONDS: ${JWT_EXPIRES_IN_SECONDS:-3600}
+    ports:
+      - "127.0.0.1:${SERVER_PORT:-8080}:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    restart: unless-stopped
 
   judge-image:
     # 채점 이미지를 빌드만 한다. 이 컨테이너는 바로 끝나고, 채점 컨테이너는 judge-worker가 제출마다 띄운다.
