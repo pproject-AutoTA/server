@@ -53,16 +53,22 @@ public class AwayEventService {
         AssignmentInfo assignment = assignmentQueryService.getInfo(problem.getAssignmentId());
         courseService.checkAccess(assignment.courseId(), student); // 참여하지 않은 수업이면 COURSE-004
         // 전체화면 필수나 과정 기록 수집을 켠 과제에서, 마감 전에만 남긴다. 마감 경계는 제출과 같다(dueAt과 같은 시각까지).
+        // 여기서는 잠금·쓰기 없이 걸러 내기만 하고, 마감은 잠근 뒤 저장할 시각으로 다시 본다.
         if (!(assignment.fullscreenRequired() || assignment.activityLogged())
                 || LocalDateTime.now(SEOUL).isAfter(assignment.dueAt())) {
             return;
         }
         AwaySummary summary = lockSummary(problem, student.id());
         Instant now = Instant.now(); // 잠근 뒤에 잰다. 겹쳐 들어온 기록도 저장 순서대로 시각이 선다.
+        // 잠금을 기다리다 마감을 넘긴 기록을 거른다. 마감 판정과 저장되는 시각이 같아야 한다.
+        if (LocalDateTime.ofInstant(now, SEOUL).isAfter(assignment.dueAt())) {
+            return;
+        }
         AwayEvent last = eventRepository.findFirstByProblemAndStudentIdOrderByIdDesc(problem, student.id()).orElse(null);
         boolean awayOpen = last != null && last.getType() != AwayEventType.RETURN;
         if (type == AwayEventType.RETURN) {
-            // 복귀는 열려 있는 이탈을 닫을 때만 남긴다. 짝이 없는 복귀(연속 복귀, 상한에 걸려 버린 이탈 뒤의 복귀)는 쓸 곳이 없다.
+            // 복귀는 열려 있는 이탈을 닫을 때만 남긴다. 짝이 없는 복귀(연속 복귀, 100번째 이탈이 닫힌 뒤 상한에 걸려 버린 이탈의 복귀)는
+            // 쓸 곳이 없다. 100번째 이탈이 열린 채로 버린 이탈이 오면, 그 뒤의 복귀는 100번째 이탈을 닫으므로 남긴다.
             if (awayOpen) {
                 eventRepository.save(AwayEvent.create(problem, student.id(), type, now));
             }
