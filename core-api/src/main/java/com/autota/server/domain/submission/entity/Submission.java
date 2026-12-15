@@ -51,6 +51,9 @@ public class Submission {
     /** 비공개 케이스 통과 수. API의 hiddenPassed. */
     private Integer hiddenPassedCount;
 
+    /** pytest 채점의 변조 의심. 다른 채점이거나 DONE이 아니거나 워커가 확인하지 못했으면 null. 교수에게만 내린다. */
+    private Boolean tamperSuspected;
+
     /** 서버 수신 시각. 마감 판정 기준이다. */
     @Column(nullable = false)
     private Instant submittedAt;
@@ -86,13 +89,14 @@ public class Submission {
 
     /** 채점 결과 반영(JudgeResult DONE). 시간·메모리는 케이스 중 최댓값이고, 모든 케이스가 SKIPPED면 null이다. */
     public void markDone(Verdict verdict, Integer cpuTimeMs, Integer memoryKb, int passedCount,
-                         int hiddenPassedCount, Instant judgedAt) {
+                         int hiddenPassedCount, Boolean tamperSuspected, Instant judgedAt) {
         this.status = SubmissionStatus.DONE;
         this.verdict = verdict;
         this.cpuTimeMs = cpuTimeMs;
         this.memoryKb = memoryKb;
         this.passedCount = passedCount;
         this.hiddenPassedCount = hiddenPassedCount;
+        this.tamperSuspected = tamperSuspected;
         this.judgedAt = judgedAt;
     }
 

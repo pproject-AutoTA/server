@@ -88,6 +88,7 @@ public class JudgeResultService {
                 passedCount,
                 (int) cases.stream()
                         .filter(c -> c.verdict() == Verdict.AC && !testcases.get(c.no()).isPublic()).count(),
+                result.tamperSuspected(),
                 result.judgedAt());
         scoreRepository.save(Score.create(s, passedCount, testcases.size()));
         caseResultRepository.saveAll(cases.stream()

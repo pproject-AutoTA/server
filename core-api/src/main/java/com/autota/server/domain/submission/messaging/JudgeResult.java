@@ -17,6 +17,7 @@ public record JudgeResult(
         Instant judgedAt, // 큐 메시지는 UTC(ISO-8601)
         Verdict verdict,
         List<Case> cases,
+        Boolean tamperSuspected, // pytest 채점의 DONE에만 온다. 확인하지 못했으면 없다
         Error error
 ) {
     public JudgeResult {
