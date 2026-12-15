@@ -1,2 +1,4 @@
 *
 !run.py
+!pytest_case.py
+!requirements.txt

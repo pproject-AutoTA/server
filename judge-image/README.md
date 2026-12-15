@@ -8,7 +8,7 @@ docker build -t autota/judge-image:local judge-image
 
 ## 입력
 
-표준 입력으로 `JudgeRequest` JSON을 그대로 넣는다(`contracts/judge-request.schema.json`). 읽는 필드는 `code`, `cpuTimeLimitMs`, `memoryLimitMb`, `testcases`이고 나머지는 무시한다. 표준 입력은 EOF까지 읽으므로 보낸 뒤 닫아야 한다.
+표준 입력으로 `JudgeRequest` JSON을 그대로 넣는다(`contracts/judge-request.schema.json`). 읽는 필드는 `code`, `judgeMode`, `publicTestCode`, `hiddenTestCode`, `cpuTimeLimitMs`, `memoryLimitMb`, `testcases`이고 나머지는 무시한다. `judgeMode`가 없으면 `STDIO`다. 표준 입력은 EOF까지 읽으므로 보낸 뒤 닫아야 한다.
 
 bind mount나 파일 복사를 쓰지 않는 이유: judge-worker가 컨테이너 안에서 호스트 Docker를 쓰면 mount 경로가 호스트 기준이라 꼬이고, K8s에서도 Pod에 붙여 넣는 한 가지 방식으로 같아진다.
 
@@ -20,9 +20,15 @@ bind mount나 파일 복사를 쓰지 않는 이유: judge-worker가 컨테이�
 {"no": 1, "verdict": "AC", "cpuTimeMs": 20, "memoryKb": 11480, "actualOutput": "YES\n", "stderr": ""}
 ```
 
+`judgeMode`가 `PYTEST`면 케이스 줄이 모두 나온 뒤 한 줄을 더 쓴다. 뜻은 아래 "pytest 채점"에 있다.
+
+```json
+{"tamperSuspected": false}
+```
+
 | 종료 코드 | 뜻 | judge-worker가 할 일 |
 | --- | --- | --- |
-| 0 | 전 케이스 실행 완료. 줄 수 = 케이스 수 | 제출 verdict를 집계해 `DONE` 발행 |
+| 0 | 전 케이스 실행 완료. 줄 수 = 케이스 수(`PYTEST`면 + 1) | 제출 verdict를 집계해 `DONE` 발행 |
 | 2 | 요청 형식 오류. 표준 에러에 사유 | 재시도해도 같으므로 채점 실패 처리 |
 | 3 | 스크립트 내부 오류. 표준 에러에 traceback | 채점 실패(재시도) |
 | 그 외 (137 등) | 컨테이너가 도중에 죽음 | 받은 줄까지는 그대로 쓰고, 다음 케이스는 종료 원인대로(OOMKilled → `MLE`, 그 외 → `RE`), 나머지는 `SKIPPED` |
@@ -46,6 +52,23 @@ bind mount나 파일 복사를 쓰지 않는 이유: judge-worker가 컨테이�
 - **MLE·TLE 표시의 한계**: 실패한 제출이 표준 에러 마지막 줄을 `MemoryError`로 꾸미면 RE 대신 MLE로 나온다. 실패 종류의 표시만 바뀌고 AC가 되지는 않는다.
 - **`actualOutput`**: 표준 출력 앞 1KB(바이트 기준, 글자 중간에서 자르지 않는다). NUL 문자는 U+FFFD로 바꾼다.
 - **`stderr`**: 표준 에러 마지막 4KB(바이트 기준). Python traceback은 끝에 있으므로 뒤를 남긴다. 학생 코드는 `/work/main.py`로 실행하므로 traceback의 `line N`이 제출한 코드의 줄 번호다. 시간·메모리 초과로 끊긴 케이스는 traceback이 없을 수 있다.
+
+## pytest 채점
+
+케이스마다 `/work`에 제출 코드(`solution.py`)와 그 케이스가 속한 테스트 파일(`test_public.py` 또는 `test_hidden.py`)만 두고 `pytest_case.py`로 테스트 함수 하나를 실행한다. 격리·측정·정리는 위와 같은 코드가 한다. pytest와 의존 패키지는 `requirements.txt`에 버전을 고정해 이미지에 넣는다.
+
+위 판정표의 시간(2번)과 메모리(3번)는 그대로이고 그다음은 `pytest_case.py`의 종료 코드로 정한다.
+
+| 종료 코드 | verdict | 조건 |
+| --- | --- | --- |
+| 10 | `AC` | 테스트 통과. 0으로 하면 학생 코드의 `os._exit(0)`이 통과로 보인다 |
+| 11 | `WA` | 단언 실패(`assert`, `pytest.fail`, `pytest.raises` 불일치) |
+| 그 밖 | `RE` | 다른 예외, import·문법 오류, 도중에 프로세스가 끝남, 일부라도 건너뜀(skip·xfail) |
+
+- **`actualOutput`**: 실패 메시지 앞 1KB. 통과하면 빈 문자열이다. 학생 코드와 테스트가 출력한 글자는 `stderr`로 가고, 마지막 4KB만 남으므로 출력 1MB 상한(1번)에는 걸리지 않는다.
+- **`tamperSuspected`**: 통과한 첫 케이스를 한 번 더 실행하면서 테스트가 끝난 뒤 반드시 실패시킨다. 그래도 10으로 끝나면 `true`다. 통과한 케이스가 없으면 실행하지 않고 `false`다.
+- **한계**: 테스트와 학생 코드가 한 프로세스라 조작을 다 잡지는 못한다. 예를 들어 `__eq__`가 항상 참인 객체를 돌려주면 `AC`이고 `tamperSuspected`도 `false`다. 비공개 케이스를 도는 동안에는 학생 코드가 그 테스트 파일을 읽을 수 있고, 예외 메시지에 실어 보내면 `actualOutput`(1KB)에 남는다. core-api는 마감 뒤에 비공개 케이스의 `actualOutput`을 학생에게 보여 준다. 막으려면 학생 코드를 다른 프로세스에서 돌려야 한다(SUB-07).
+- **비용**: 테스트마다 pytest가 새로 떠서 빈 테스트도 CPU 시간 약 0.5초, RSS 약 36MB가 든다(로컬 Docker에서 잰 값).
 
 ## 띄울 때 걸어야 하는 옵션
 
@@ -88,5 +111,6 @@ docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD:/repo:ro" 
 | 묶음 | 확인하는 것 |
 | --- | --- |
 | `VerdictTest` | AC·WA·TLE·MLE·RE, 출력 비교 규칙, 측정값, 요청 형식 오류 |
+| `PytestTest` | pytest 채점의 판정, 실패 메시지, 변조 의심, 공개·비공개 파일 분리 |
 | `AttackTest` | 공격 5종(네트워크 접속, 파일 쓰기, 프로세스 폭증, 메모리 폭주, 무한 출력)이 막히고 다음 케이스가 정상 채점되는지 |
 | `TamperTest` | 케이스 사이에 파일·프로세스·IPC가 남지 않는지, 학생 코드가 `run.py` 프로세스를 읽거나 죽이지 못하는지, RSS에 안 잡히는 메모리도 제한에 걸리는지 |

@@ -7,7 +7,11 @@ RUN groupadd --gid 10001 judge \
     && useradd --uid 10001 --gid 10001 --no-create-home --shell /usr/sbin/nologin judge \
     && mkdir /work && chown 10001:10001 /work
 
-COPY run.py /opt/judge/run.py
+# pytest 채점(SUB-05)용. 채점 중에는 네트워크가 막혀 있어 미리 깐다.
+COPY requirements.txt /opt/judge/
+RUN pip install --no-cache-dir --root-user-action=ignore -r /opt/judge/requirements.txt
+
+COPY run.py pytest_case.py /opt/judge/
 
 USER 10001:10001
 WORKDIR /work
