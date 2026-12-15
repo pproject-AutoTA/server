@@ -29,6 +29,8 @@ erDiagram
     lint_results ||--o{ lint_findings : "S1"
     submissions ||--o| scores : "S2·S3"
     scores ||--o{ score_adjustments : "S3"
+    problems ||--o{ away_events : "C8"
+    problems ||--o{ away_summaries : "C8"
 
     users {
         bigint id PK
@@ -142,6 +144,19 @@ erDiagram
         numeric before_score
         numeric after_score
         text reason
+    }
+    away_events {
+        bigint id PK
+        bigint problem_id FK
+        bigint student_id FK
+        varchar type "이탈 3종·RETURN"
+        timestamptz occurred_at
+    }
+    away_summaries {
+        bigint id PK
+        bigint problem_id FK
+        bigint student_id FK
+        timestamptz last_away_at
     }
 ```
 
@@ -401,6 +416,21 @@ ADMIN-02 응답(`submissionId, problemId, failedAt, reason, retryCount`)과 1:1�
 
 점수는 과제가 아니라 **문제(제출) 단위**로 저장하고 과제 점수는 합산한다. RES-04의 API가 `PATCH /professor/submissions/{id}/score`라 이 단위가 맞다. C1(지각 제출)을 켜면 조정 뒤에 새 제출이 들어와 성적 대상이 바뀔 수 있다. 그때 조정을 어떻게 옮길지는 C1 착수 때 정한다.
 
+### away_events, away_summaries (C8)
+
+| 테이블 | 컬럼 | 비고 |
+| --- | --- | --- |
+| away_events | id, problem_id FK, student_id FK users, type, occurred_at | 화면 이탈·복귀 한 건(PROC-08). `type`: `FULLSCREEN_EXIT` `TAB_HIDDEN` `WINDOW_BLUR`(이탈), `RETURN`(복귀). `occurred_at`은 서버가 요청을 받은 시각 |
+| away_summaries | id, problem_id FK, student_id FK users, last_away_at | 학생·문제당 한 행. `UNIQUE (problem_id, student_id)`. `last_away_at`은 저장하지 않은 이탈까지 반영한 마지막 이탈 시각 |
+
+이탈 기록은 제출에 묶지 않고 학생·문제 기준으로 쌓는다. 제출하지 않은 학생의 기록도 보여야 하기 때문이다. 과제의 `fullscreen_required`나 `activity_logged`가 켜져 있고 마감 전(`due_at`과 같은 시각까지)일 때만 저장한다.
+
+저장 규칙은 셋이다. 직전 이탈과 1초 안에 온 이탈은 저장하지 않는다(먼저 온 것이 남는다. 사이에 복귀가 있었으면 합치지 않는다). 이탈은 학생·문제당 100건까지 저장하고, 넘은 이탈은 `away_summaries.last_away_at`에만 반영한다. 복귀는 직전 기록이 이탈일 때만 저장한다. 그래서 `away_events`는 학생·문제당 200행을 넘지 않는다.
+
+같은 학생·문제의 요청이 겹쳐 와도 이 규칙이 깨지지 않도록, 저장할 때 `away_summaries` 행을 잠근다(`SELECT ... FOR UPDATE`). 이 행은 첫 기록 때 생기고, 그때만 `problems` 행을 잠가 둘이 생기는 것을 막는다.
+
+조회(PROC-06)의 `awayCount`, `awayMs`, `openAwayCount`, `capped`는 저장하지 않고 `away_events`에서 계산한다. 이탈의 길이는 바로 다음 기록이 복귀일 때만 `awayMs`에 더하고, 그렇지 않은 이탈은 `openAwayCount`로 센다.
+
 ### testcase_generation_requests (S4)
 
 모범답안으로 기대 출력을 만드는 비동기 요청. `id, professor_id FK, code, inputs jsonb, status, results jsonb, created_at`. 채점 큐를 거치므로 요청 후 조회한다(PROB-06). 문제와 연결되기 전 단계라 FK가 없다. 구조는 S4 착수 때 정한다 **(미정)**.
@@ -425,6 +455,8 @@ ADMIN-02 응답(`submissionId, problemId, failedAt, reason, retryCount`)과 1:1�
 | COURSE-02 수업 참여 | 참여 코드로 수업 찾기 | `courses.join_code UNIQUE` |
 | ADMIN-01 `todayJudged`, `avgJudgeTimeMs` | 오늘 `judged_at` 건수, 최근 1시간 `judged_at - submitted_at` 평균 | `submissions (judged_at)` |
 | ADMIN-02 실패 이력 | 최신순, 페이지 | `judge_failures (failed_at DESC)` |
+| PROC-08 화면 이탈 기록 | 학생이 문제에 남긴 마지막 기록과 이탈 수 | `away_events (problem_id, student_id, id)` |
+| PROC-06 화면 이탈 기록 조회 | 문제의 기록을 학생별·시간순으로 | 위 인덱스 |
 | SUB-08 실행 간격 제한 | 학생의 마지막 실행 요청 | `runs (student_id, requested_at DESC)` |
 | SUB-08 하루 지난 실행 기록 삭제 | `requested_at`이 기준 시각 전인 행 | `runs (requested_at)` |
 

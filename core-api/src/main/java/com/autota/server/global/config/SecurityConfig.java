@@ -60,6 +60,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST,
                                 "/api/v1/enrollments",
                                 "/api/v1/problems/*/submissions",
+                                "/api/v1/problems/*/away-events",
                                 "/api/v1/problems/*/runs").hasRole(Role.STUDENT.name())
                         .requestMatchers(HttpMethod.GET,
                                 "/api/v1/problems/*",

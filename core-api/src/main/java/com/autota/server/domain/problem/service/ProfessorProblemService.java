@@ -93,6 +93,9 @@ public class ProfessorProblemService {
                 problem.getMemoryLimitMb(),
                 problem.isAllowResubmit(),
                 assignment.dueAt(),
+                assignment.fullscreenRequired(),
+                assignment.pasteBlocked(),
+                assignment.activityLogged(),
                 testcases
         );
     }

@@ -34,6 +34,12 @@ public record ProfessorProblemResponse(
         /** 과제 마감. Asia/Seoul 기준 */
         @Schema(description = "과제 마감. 한국 시간", example = "2026-12-20T23:59:00")
         LocalDateTime dueAt,
+        @Schema(description = "과제의 전체화면 필수 설정", example = "false")
+        boolean fullscreenRequired,
+        @Schema(description = "과제의 붙여넣기 차단 설정", example = "false")
+        boolean pasteBlocked,
+        @Schema(description = "과제의 과정 기록 수집 설정", example = "false")
+        boolean activityLogged,
         @Schema(description = "비공개 케이스까지 전부")
         List<Testcase> testcases
 ) {
