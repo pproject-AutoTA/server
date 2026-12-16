@@ -2,7 +2,7 @@
 #   .env.example을 .env로 복사해 계정 값을 채운 뒤
 #   docker compose up -d
 # 계정 값은 저장소에 두지 않고 .env에서만 읽는다. 포트는 127.0.0.1에만 연다.
-# 서비스 이미지(core-api, judge-worker, judge-image)를 새로 빌드하려면 `docker compose up -d --build`.
+# 서비스 이미지(core-api, judge-worker, judge-image, lint-worker)를 새로 빌드하려면 `docker compose up -d --build`.
 # core-api를 IDE에서 직접 띄울 때는 `docker compose up -d --scale core-api=0`으로 compose 쪽을 빼고 띄운다.
 # 둘을 같이 띄우면 8080이 겹치고, 포트를 바꿔도 두 인스턴스가 result.queue를 나눠 받는다. 이때도 처음 한 번은 core-api 이미지를 빌드한다.
 
@@ -100,6 +100,19 @@ services:
         condition: service_healthy
       judge-image:
         condition: service_completed_successfully
+    restart: unless-stopped
+
+  lint-worker:
+    # lint.queue를 소비한다. 포트를 열지 않는다. core-api가 LintRequest를 보내기 전까지는 붙어서 기다리기만 한다.
+    build: ./lint-worker
+    environment:
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_USERNAME: ${RABBITMQ_USERNAME}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD}
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
     restart: unless-stopped
 
 configs:
