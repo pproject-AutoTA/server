@@ -214,7 +214,7 @@ kubectl apply -f deploy/bootstrap/deployer-rbac.yaml
 - **공인 IP는 고정이 아니다.** `caddy` Service나 클러스터를 다시 만들면 바뀌고, 그때는 도메인의 A 레코드를 새 IP로 고쳐야 한다. 지금 클러스터의 Service에는 기존 IP(`loadBalancerIP`)를 손으로 고정해 뒀다. 저장소 매니페스트에는 없다.
 - **외부 진입은 Ingress가 아니라 Caddy 하나다.** `docs/architecture.md`는 Ingress를 전제로 하지만 컨트롤러를 정하지 못해, 서비스가 core-api 하나인 동안은 프록시로 대신한다. 서비스가 늘면 `Caddyfile`에 경로를 추가하거나 Ingress로 바꾼다.
 - **IP로 직접 들어오면 인증서 오류가 난다.** 도메인으로만 접속한다.
-- **CORS는 로컬 오리진만 허용한다.** 프론트 주소가 생기면 `deployment.yaml`의 `CORS_ALLOWED_ORIGINS`에 추가한다.
+- **CORS는 로컬 오리진과 Vercel 프론트(`https://autota-one.vercel.app`)만 허용한다.** 프론트 주소가 늘면 `deployment.yaml`의 `CORS_ALLOWED_ORIGINS`에 추가한다. Vercel 미리보기 배포 주소는 허용하지 않는다.
 - **테이블은 Hibernate가 만든다.** `SPRING_JPA_HIBERNATE_DDL_AUTO=update`를 준다. 컬럼 삭제·타입 변경과 enum 값 추가(`role` 체크 제약)는 반영되지 않는다. `sql/schema.sql`이 들어오면 지운다.
 - **브로커가 내려가면 `/actuator/health`가 DOWN이 된다.** Pod의 liveness·readiness는 RabbitMQ를 보지 않아 재시작되지는 않는다. 제출 API와 운영 현황 API만 실패한다.
 - **손으로 `kubectl apply -k`를 하면 저장소에 적힌 `newTag`로 되돌아간다.** 평소 배포는 워크플로에 맡긴다.

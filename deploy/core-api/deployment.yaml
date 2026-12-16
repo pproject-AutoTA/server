@@ -41,7 +41,7 @@ spec:
           env:
             # 브라우저에서 API를 부를 프론트 오리진(쉼표로 구분).
             - name: CORS_ALLOWED_ORIGINS
-              value: "http://localhost:3000,http://localhost:5173"
+              value: "http://localhost:3000,http://localhost:5173,https://autota-one.vercel.app"
             # Supabase 풀러(세션 모드)는 연결 하나가 풀러 연결 하나를 점유한다(ADR 0005).
             # 기본값 10이면 롤아웃 중 두 Pod가 20개를 잡아 풀러 한도를 넘는다.
             - name: SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE
