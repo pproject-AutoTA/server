@@ -93,6 +93,8 @@ Python은 채점 이미지와 같은 3.12를 쓴다. 버전이 다르면 받아�
 docker build -t lint-worker lint-worker        # 저장소 루트에서. 빌드 컨텍스트는 lint-worker/
 ```
 
+로컬에서는 루트 `docker-compose.yml`의 `lint-worker` 서비스로 뜬다(`docker compose up -d --build rabbitmq lint-worker`). 개발 서버에는 `deploy/lint-worker`의 매니페스트로 뜨고, `.github/workflows/lint-worker.yml`이 `develop`에 머지될 때 배포한다(`deploy/README.md` 4-3).
+
 - 포트를 열지 않고 헬스 엔드포인트도 없다. 브로커에 붙지 못해도 프로세스는 살아서 5초마다 다시 붙으므로, 상태는 로그의 `브로커와 끊겼다` 경고와 `lint.queue`의 소비자 수로 본다.
 - UID 10001로 돌고 파일을 쓰지 않는다. 루트 파일 시스템을 읽기 전용으로 띄워도 된다.
 - 메모리는 대기 중 약 18MB, 위에서 잰 가장 무거운 제출에서 105MB다.
