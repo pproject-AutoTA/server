@@ -4,6 +4,7 @@ import jakarta.persistence.*;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import org.hibernate.annotations.ColumnDefault;
 
 import java.time.Instant;
 
@@ -41,6 +42,20 @@ public class Problem {
     @Column(nullable = false)
     private int memoryLimitMb;
 
+    /** 기본값은 이 컬럼이 생기기 전에 등록한 문제에 들어간다. */
+    @Enumerated(EnumType.STRING)
+    @ColumnDefault("'STDIO'")
+    @Column(nullable = false, length = 16)
+    private JudgeMode judgeMode;
+
+    /** PYTEST에서만 값이 있다. 학생에게 보인다. 파일마다 64KB 이하. */
+    @Column(columnDefinition = "text")
+    private String publicTestCode;
+
+    /** PYTEST에서만 값이 있다. 학생에게는 어떤 API로도 내리지 않는다. */
+    @Column(columnDefinition = "text")
+    private String hiddenTestCode;
+
     /** API에서는 resubmitAllowed. false면 두 번째 제출은 409(SUBMISSION-003). */
     @Column(nullable = false)
     private boolean allowResubmit;
@@ -58,7 +73,8 @@ public class Problem {
     private Instant createdAt;
 
     private Problem(Long assignmentId, String title, String description, String inputFormat, String outputFormat,
-                    int cpuTimeLimitMs, int memoryLimitMb, boolean allowResubmit, int orderNo, Instant createdAt) {
+                    int cpuTimeLimitMs, int memoryLimitMb, JudgeMode judgeMode, String publicTestCode,
+                    String hiddenTestCode, boolean allowResubmit, int orderNo, Instant createdAt) {
         this.assignmentId = assignmentId;
         this.title = title;
         this.description = description;
@@ -66,6 +82,9 @@ public class Problem {
         this.outputFormat = outputFormat;
         this.cpuTimeLimitMs = cpuTimeLimitMs;
         this.memoryLimitMb = memoryLimitMb;
+        this.judgeMode = judgeMode;
+        this.publicTestCode = publicTestCode;
+        this.hiddenTestCode = hiddenTestCode;
         this.allowResubmit = allowResubmit;
         this.orderNo = orderNo;
         this.createdAt = createdAt;
@@ -73,9 +92,10 @@ public class Problem {
     }
 
     public static Problem create(Long assignmentId, String title, String description, String inputFormat,
-                                 String outputFormat, int cpuTimeLimitMs, int memoryLimitMb, boolean allowResubmit,
-                                 int orderNo) {
+                                 String outputFormat, int cpuTimeLimitMs, int memoryLimitMb, JudgeMode judgeMode,
+                                 String publicTestCode, String hiddenTestCode, boolean allowResubmit, int orderNo) {
         return new Problem(assignmentId, title, description, inputFormat, outputFormat,
-                cpuTimeLimitMs, memoryLimitMb, allowResubmit, orderNo, Instant.now());
+                cpuTimeLimitMs, memoryLimitMb, judgeMode, publicTestCode, hiddenTestCode, allowResubmit, orderNo,
+                Instant.now());
     }
 }

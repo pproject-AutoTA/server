@@ -34,9 +34,13 @@ public class ProblemQueryService {
                 problem.isAllowResubmit(),
                 problem.getCpuTimeLimitMs(),
                 problem.getMemoryLimitMb(),
+                problem.getJudgeMode(),
+                problem.getPublicTestCode(),
+                problem.getHiddenTestCode(),
                 testcaseRepository.findByProblemOrderByOrderNoAsc(problem).stream()
                         .map(t -> new ProblemJudgeInfo.Testcase(
-                                t.getId(), t.getOrderNo(), t.isPublic(), t.getInput(), t.getExpectedOutput()))
+                                t.getId(), t.getOrderNo(), t.isPublic(), t.getName(), t.getInput(),
+                                t.getExpectedOutput()))
                         .toList());
     }
 

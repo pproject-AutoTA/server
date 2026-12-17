@@ -1,5 +1,6 @@
 package com.autota.server.domain.problem.dto;
 
+import com.autota.server.domain.problem.entity.JudgeMode;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -21,6 +22,11 @@ public record StudentProblemResponse (
         String inputFormat,
         @Schema(example = "a + b를 출력한다.")
         String outputFormat,
+        @Schema(description = "채점 방식. STDIO, PYTEST", example = "STDIO")
+        JudgeMode judgeMode,
+        @Schema(description = "공개 pytest 파일. STDIO이거나 공개 파일이 없으면 null",
+                example = "from solution import add\n\n\ndef test_add():\n    assert add(1, 2) == 3\n")
+        String publicTestCode,
         /** 엔티티의 cpuTimeLimitMs */
         @Schema(description = "시간 제한(ms)", example = "2000")
         int timeLimitMs,
@@ -50,9 +56,11 @@ public record StudentProblemResponse (
             /** 엔티티의 orderNo */
             @Schema(description = "케이스 번호", example = "1")
             int no,
-            @Schema(example = "1 2")
+            @Schema(description = "테스트 함수 이름. STDIO면 null", example = "test_add")
+            String name,
+            @Schema(description = "PYTEST면 null", example = "1 2")
             String input,
-            @Schema(example = "3")
+            @Schema(description = "PYTEST면 null", example = "3")
             String expectedOutput
     ) {
     }
