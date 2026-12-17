@@ -41,7 +41,8 @@ suspicion:
   # 한 번에 들어온 글자나 붙여넣은 글자가 코드 길이의 이 비율 이상이면 BULK_INSERT
   bulk-insert-ratio: 0.5
   # 지운 글자와, 넣은 글자와 코드 길이의 차이가 모두 코드 길이의 이 비율 이하면 LOW_EDIT
-  low-edit-ratio: 0.05
+  # 편집기에 처음부터 있는 안내 주석(16자)도 차이로 잡혀서, 짧은 코드에도 붙도록 여유를 둔다
+  low-edit-ratio: 0.2
   # 코드 길이를 입력 시간으로 나눈 값이 분당 이 글자 수를 넘으면 TOO_FAST
   too-fast-chars-per-minute: 600
 
