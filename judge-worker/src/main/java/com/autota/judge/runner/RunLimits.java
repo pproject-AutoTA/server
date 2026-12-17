@@ -26,6 +26,8 @@ final class RunLimits {
     /** 모든 케이스가 벽시계 상한까지 가는 최악의 경우에 여유를 더한 시간. */
     static Duration timeout(JudgeRequest request, Duration margin) {
         Duration perCase = Duration.ofMillis((long) request.cpuTimeLimitMs() * WALL_FACTOR).plus(WALL_EXTRA);
-        return perCase.multipliedBy(request.testcases().size()).plus(margin);
+        // pytest 채점은 변조를 확인하느라 케이스 하나를 한 번 더 돌린다.
+        int runs = request.testcases().size() + (request.pytest() ? 1 : 0);
+        return perCase.multipliedBy(runs).plus(margin);
     }
 }

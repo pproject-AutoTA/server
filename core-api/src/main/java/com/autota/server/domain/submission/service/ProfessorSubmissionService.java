@@ -145,7 +145,7 @@ public class ProfessorSubmissionService {
                         a.deletedChars(), a.maxInsertChars(), a.pasteAttempts(), a.pastedChars(),
                         a.finalCodeLength()),
                 logged ? suspicionLabeler.label(s.getCode(), a) : List.of(),
-                null);                      // pytest 채점(SUB-05) 전이라 변조 의심은 자리만 둔다
+                s.getTamperSuspected());    // 과정 기록과 다른 근거라 수집 설정과 상관없이 내린다
     }
 
     /** 점수 조정. 마감이 지났고 채점이 끝난(DONE) 제출만 받는다. 조정마다 이력이 한 행 쌓인다. */
@@ -172,9 +172,8 @@ public class ProfessorSubmissionService {
         if (s == null) {
             return null;
         }
-        // pytest 채점(SUB-05) 전이라 변조 의심은 자리만 둔다.
         return new ProfessorSubmissionsResponse.Latest(s.id(), s.status(), s.verdict(), s.passedCount(), totalCount,
                 LocalDateTime.ofInstant(s.submittedAt(), SEOUL), s.autoScore(), s.finalScore(),
-                labels.getOrDefault(s.id(), List.of()), null);
+                labels.getOrDefault(s.id(), List.of()), s.tamperSuspected());
     }
 }

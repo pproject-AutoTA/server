@@ -1,0 +1,13 @@
+{
+  "submissionId": 344,
+  "status": "DONE",
+  "attempt": 1,
+  "workerId": "judge-worker-7c9d4-x2k1p",
+  "judgedAt": "2026-12-16T06:08:06Z",
+  "verdict": "WA",
+  "cases": [
+    { "no": 1, "verdict": "AC", "cpuTimeMs": 512, "memoryKb": 36840, "actualOutput": "" },
+    { "no": 2, "verdict": "WA", "cpuTimeMs": 540, "memoryKb": 36912, "actualOutput": "AssertionError: assert 0 == 3\n +  where 0 = add(1, 2)" }
+  ],
+  "tamperSuspected": false
+}

@@ -3,6 +3,7 @@
 표준 입력으로 JudgeRequest JSON(contracts/judge-request.schema.json)을 받아
 테스트케이스를 no 순서로 모두 실행하고, 케이스가 끝날 때마다 결과 한 줄(JSON)을
 표준 출력에 쓴다. 한 줄의 모양은 RunResult.cases의 원소와 같다(JudgeResult.cases에 stderr를 더한 것).
+judgeMode가 PYTEST면 마지막에 {"tamperSuspected": ...} 한 줄을 더 쓴다.
 
 종료 코드: 0 전 케이스 실행 완료, 2 요청 형식 오류, 3 스크립트 내부 오류.
 측정·판정 기준은 docs/adr/0004-cpu-time-limit.md, contracts/README.md.
@@ -41,6 +42,11 @@ MAX_CPU_LIMIT_MS = 3_600_000
 MAX_MEMORY_LIMIT_MB = 1 << 20
 
 CGROUP = "/sys/fs/cgroup"
+
+PYTEST_CASE = "/opt/judge/pytest_case.py"
+# pytest_case.py의 종료 코드. 그 밖의 값은 모두 RE다.
+PYTEST_PASSED = 10
+PYTEST_FAILED = 11
 
 EXIT_BAD_REQUEST = 2
 EXIT_INTERNAL = 3
@@ -94,6 +100,20 @@ def limit(request, key, maximum):
     return value
 
 
+def pytest_files(request, testcases):
+    """공개·비공개 테스트 코드. 케이스마다 함수 이름과 그 함수가 든 파일이 있어야 한다."""
+    files = {True: request.get("publicTestCode"), False: request.get("hiddenTestCode")}
+    if not all(code is None or isinstance(code, str) for code in files.values()):
+        raise BadRequest("publicTestCode와 hiddenTestCode는 문자열이거나 null이어야 한다")
+    for case in testcases:
+        name, is_public = case.get("name"), case.get("isPublic")
+        if not isinstance(name, str) or not name.isidentifier():
+            raise BadRequest("PYTEST의 testcases 원소는 name(함수 이름)을 가져야 한다")
+        if type(is_public) is not bool or files[is_public] is None:
+            raise BadRequest("PYTEST의 testcases 원소는 isPublic과 그쪽 테스트 코드를 가져야 한다")
+    return files[True] or "", files[False] or ""
+
+
 def load_request(fd):
     try:
         request = json.loads(sys.stdin.buffer.read())
@@ -115,16 +135,27 @@ def load_request(fd):
             or not isinstance(case.get("expectedOutput"), str)
         ):
             raise BadRequest("testcases 원소는 no(정수), input, expectedOutput(문자열)을 가져야 한다")
+    mode = request.get("judgeMode") or "STDIO"
+    if mode not in ("STDIO", "PYTEST"):
+        raise BadRequest("judgeMode는 STDIO 또는 PYTEST여야 한다")
+    is_pytest = mode == "PYTEST"
+    test_files = pytest_files(request, testcases) if is_pytest else ()
     header = {
+        "pytest": is_pytest,
         "cpuTimeLimitMs": limit(request, "cpuTimeLimitMs", MAX_CPU_LIMIT_MS),
         "memoryLimitMb": limit(request, "memoryLimitMb", MAX_MEMORY_LIMIT_MB),
         "count": len(testcases),
     }
     # 짝 없는 서로게이트도 바이트로 그대로 옮긴다. 다른 글자로 바꾸면 비교가 틀어진다.
     write_frame(fd, json.dumps(header).encode())
-    write_frame(fd, code.encode("utf-8", "surrogatepass"))
+    for source in (code, *test_files):
+        write_frame(fd, source.encode("utf-8", "surrogatepass"))
     for case in sorted(testcases, key=lambda c: c["no"]):
         write_frame(fd, str(case["no"]).encode())
+        if is_pytest:
+            write_frame(fd, case["name"].encode())
+            write_frame(fd, b"public" if case["isPublic"] else b"hidden")
+            continue
         write_frame(fd, case["input"].encode("utf-8", "surrogatepass"))
         write_frame(fd, case["expectedOutput"].encode("utf-8", "surrogatepass"))
 
@@ -342,8 +373,8 @@ def clean_up(pid):
     LIBC.malloc_trim(0)  # 이 프로세스의 RSS가 다음 케이스의 memoryKb 바닥값이 된다
 
 
-def run_case(code, input_chunks, cpu_limit_ms, memory_limit_mb):
-    """학생 코드를 한 번 실행하고 측정값을 돌려준다. 판정은 하지 않는다."""
+def run_case(files, argv, input_chunks, cpu_limit_ms, memory_limit_mb):
+    """작업 디렉터리에 files를 두고 `python argv`를 한 번 실행해 측정값을 돌려준다. 판정은 하지 않는다."""
     memory_bytes = memory_limit_mb << 20
     # RLIMIT_CPU는 초 단위라 판정에 못 쓴다. 올림 + 1초로 걸어 안전장치로만 둔다(ADR 0004).
     cpu_seconds = math.ceil(cpu_limit_ms / 1000) + 1
@@ -380,8 +411,9 @@ def run_case(code, input_chunks, cpu_limit_ms, memory_limit_mb):
     try:
         stdout.start()
         stderr.start()
-        with open(os.path.join(WORK_ROOT, "main.py"), "wb") as f:
-            f.write(code)
+        for name, content in files.items():
+            with open(os.path.join(WORK_ROOT, name), "wb") as f:
+                f.write(content)
         for chunk in input_chunks:
             write_all(stdin_fd, chunk)
         os.lseek(stdin_fd, 0, os.SEEK_SET)
@@ -392,7 +424,7 @@ def run_case(code, input_chunks, cpu_limit_ms, memory_limit_mb):
         own_before = own_cpu_usec()
         started = time.monotonic()
         proc = subprocess.Popen(
-            [sys.executable, "main.py"],
+            [sys.executable, *argv],
             stdin=stdin_fd,
             stdout=out_write,
             stderr=err_write,
@@ -497,8 +529,9 @@ def died_of_memory_error(stderr_tail):
     return lines[-1].startswith(b"MemoryError")
 
 
-def judge(run, expected_chunks, cpu_limit_ms, memory_limit_mb):
-    failed = run["exit_code"] != 0
+def limit_verdict(run, cpu_limit_ms, memory_limit_mb, ok_code=0):
+    """출력·시간·메모리 상한에 걸렸으면 그 판정, 아니면 None."""
+    failed = run["exit_code"] != ok_code
     if run["killed_for"] == "OUTPUT" or run["stdout_total"] > OUTPUT_LIMIT:
         return "RE"
     if run["killed_for"] in ("CPU", "WALL") or run["cpu_ms"] > cpu_limit_ms:
@@ -511,9 +544,23 @@ def judge(run, expected_chunks, cpu_limit_ms, memory_limit_mb):
         or (failed and died_of_memory_error(run["stderr_tail"]))
     ):
         return "MLE"
-    if failed:
+    return None
+
+
+def judge(run, expected_chunks, cpu_limit_ms, memory_limit_mb):
+    verdict = limit_verdict(run, cpu_limit_ms, memory_limit_mb)
+    if verdict:
+        return verdict
+    if run["exit_code"] != 0:
         return "RE"
     return "AC" if same_output([run["stdout"]], expected_chunks) else "WA"
+
+
+def judge_pytest(run, cpu_limit_ms, memory_limit_mb):
+    verdict = limit_verdict(run, cpu_limit_ms, memory_limit_mb, ok_code=PYTEST_PASSED)
+    if verdict:
+        return verdict
+    return {PYTEST_PASSED: "AC", PYTEST_FAILED: "WA"}.get(run["exit_code"], "RE")
 
 
 def actual_output(stdout):
@@ -538,14 +585,31 @@ def main():
     cpu_limit_ms = header["cpuTimeLimitMs"]
     memory_limit_mb = header["memoryLimitMb"]
     code = frames.read(*frames.next())
+    if header["pytest"]:
+        test_files = {"public": frames.read(*frames.next()), "hidden": frames.read(*frames.next())}
+    first_passed = None
     for _ in range(header["count"]):
         no = int(frames.read(*frames.next()))
-        input_span = frames.next()
-        expected_span = frames.next()
-        run = run_case(code, frames.chunks(*input_span), cpu_limit_ms, memory_limit_mb)
+        if header["pytest"]:
+            name = frames.read(*frames.next()).decode()
+            side = frames.read(*frames.next()).decode()
+            # 그 케이스의 테스트 파일만 둔다. 공개 케이스를 도는 학생 코드가 비공개 테스트를 읽지 못하게 한다.
+            target = (
+                {"solution.py": code, f"test_{side}.py": test_files[side]},
+                [PYTEST_CASE, f"test_{side}.py::{name}"],
+            )
+            run = run_case(*target, (), cpu_limit_ms, memory_limit_mb)
+            verdict = judge_pytest(run, cpu_limit_ms, memory_limit_mb)
+            if verdict == "AC" and first_passed is None:
+                first_passed = target
+        else:
+            input_span = frames.next()
+            expected_span = frames.next()
+            run = run_case({"main.py": code}, ["main.py"], frames.chunks(*input_span), cpu_limit_ms, memory_limit_mb)
+            verdict = judge(run, frames.chunks(*expected_span), cpu_limit_ms, memory_limit_mb)
         result = {
             "no": no,
-            "verdict": judge(run, frames.chunks(*expected_span), cpu_limit_ms, memory_limit_mb),
+            "verdict": verdict,
             "cpuTimeMs": run["cpu_ms"],
             "memoryKb": run["memory_kb"],
             "actualOutput": actual_output(run["stdout"]),
@@ -555,6 +619,12 @@ def main():
         del run
         # 케이스마다 바로 내보낸다. 컨테이너가 도중에 죽어도 judge-worker가 끝난 케이스까지는 읽는다.
         print(json.dumps(result), flush=True)
+    if header["pytest"]:
+        # 통과한 테스트를 반드시 실패하게 만들어 다시 돌린다. 그래도 통과면 학생 코드가 결과를 조작한 것이다.
+        suspected = first_passed is not None and (
+            run_case(*first_passed, (b"must-fail",), cpu_limit_ms, memory_limit_mb)["exit_code"] == PYTEST_PASSED
+        )
+        print(json.dumps({"tamperSuspected": suspected}), flush=True)
 
 
 if __name__ == "__main__":

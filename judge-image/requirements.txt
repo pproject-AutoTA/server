@@ -1,0 +1,7 @@
+# pytest 채점용. 채점 중에는 네트워크가 막혀 있어 이미지에 넣는다. 버전이 바뀌면 판정 메시지가 달라질 수 있어 모두 고정한다.
+# 바꾸면 core-api의 judge-image.packages도 같은 PR에서 고친다.
+pytest==9.2.0
+iniconfig==2.3.1
+packaging==26.4
+pluggy==1.7.0
+Pygments==2.21.0

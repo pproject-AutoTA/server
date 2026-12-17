@@ -298,6 +298,7 @@ Must의 문제 등록 API에는 그룹 입력이 없다. 등록 시 그룹 1개(
 | memory_kb | int | NULL | 케이스 중 최댓값 |
 | passed_count | int | NULL | 통과 케이스 수. 목록 화면용 요약값 |
 | hidden_passed_count | int | NULL | 비공개 케이스 통과 수 |
+| tamper_suspected | boolean | NULL | 테스트 변조 의심(SUB-05, `JudgeResult.tamperSuspected`). pytest 채점이 끝난 제출에만 있다. 워커가 확인하지 못했으면 NULL |
 | submitted_at | timestamptz | NOT NULL | |
 | judged_at | timestamptz | NULL | `DONE`이면 워커가 채점을 끝낸 시각(`JudgeResult.judgedAt`), `FAILED`면 core-api가 실패를 반영한 시각 |
 | activity_opened_at | timestamptz | NULL | S6(PROC-04). 과정 기록. 문제를 연 시각. 학생 기기의 시계 기준 |
@@ -324,7 +325,7 @@ Must의 문제 등록 API에는 그룹 입력이 없다. 등록 시 그룹 1개(
 | `LOW_EDIT` | `activity_deleted_chars`와, `activity_inserted_chars`와 코드 글자 수의 차이가 모두 코드 글자 수의 `low-edit-ratio` 이하 |
 | `TOO_FAST` | 코드 글자 수를 `activity_active_ms`로 나눈 속도가 분당 `too-fast-chars-per-minute`자 초과 |
 
-화면 이탈 라벨(`AWAY`)과 테스트 변조 의심(`tamperSuspected`)은 아직 없다.
+화면 이탈 라벨(`AWAY`)은 아직 없다. 테스트 변조 의심(`tamper_suspected`)은 라벨이 아니라 채점 결과다. 과정 기록 수집 설정과 상관없이 교수에게만 보여 준다.
 
 FLAG는 `verdict` 값이 아니다. 기획서대로 판정과 분리해 `lint_results.flagged`에 둔다. 역할 분담 문서의 Verdict 목록에는 FLAG가 들어 있어 contracts 정의 때 맞춘다.
 

@@ -29,6 +29,6 @@ public record RunRequest(
     /** 실행기는 JudgeRequest를 받는다. 자원 상한과 케이스 수만 읽으므로 식별자 자리에 runId를 넣어 넘긴다. */
     public JudgeRequest toJudgeRequest() {
         return new JudgeRequest(runId, problemId, language, code, cpuTimeLimitMs, memoryLimitMb, testcases,
-                requestedAt);
+                requestedAt, null, null, null);
     }
 }

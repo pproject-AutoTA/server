@@ -8,6 +8,8 @@ import java.util.List;
 /**
  * 채점 결과. 원본은 contracts/judge-result.schema.json.
  * DONE이면 verdict와 cases만, FAILED면 error만 싣는다.
+ *
+ * @param tamperSuspected pytest 채점의 변조 의심. 다른 채점이거나 확인하지 못했으면 null이고 싣지 않는다.
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record JudgeResult(
@@ -18,6 +20,7 @@ public record JudgeResult(
         Instant judgedAt,
         Verdict verdict,
         List<CaseResult> cases,
+        Boolean tamperSuspected,
         Error error
 ) {
 
@@ -43,9 +46,9 @@ public record JudgeResult(
     }
 
     public static JudgeResult done(long submissionId, int attempt, String workerId, Instant judgedAt,
-                                   Verdict verdict, List<CaseResult> cases) {
+                                   Verdict verdict, List<CaseResult> cases, Boolean tamperSuspected) {
         return new JudgeResult(submissionId, Status.DONE, attempt, workerId, judgedAt, verdict,
-                cases.stream().map(CaseResult::withoutStderr).toList(), null);
+                cases.stream().map(CaseResult::withoutStderr).toList(), tamperSuspected, null);
     }
 
     public static JudgeResult failed(long submissionId, int attempt, String workerId, Instant judgedAt,
@@ -54,7 +57,7 @@ public record JudgeResult(
         if (text.length() > ERROR_MESSAGE_MAX) {
             text = text.substring(0, ERROR_MESSAGE_MAX);
         }
-        return new JudgeResult(submissionId, Status.FAILED, attempt, workerId, judgedAt, null, null,
+        return new JudgeResult(submissionId, Status.FAILED, attempt, workerId, judgedAt, null, null, null,
                 new Error(code, text));
     }
 }

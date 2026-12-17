@@ -39,7 +39,8 @@ public record ProfessorSubmissionsResponse(
             BigDecimal finalScore,
             @Schema(description = "의심 라벨. 과정 기록 수집을 켠 과제에서만 붙고, 붙은 것이 없으면 빈 배열")
             List<SuspicionLabel> suspicionLabels,
-            @Schema(description = "테스트 변조 의심. pytest 채점 전까지 항상 null")
+            @Schema(description = "테스트 변조 의심. 반드시 실패해야 하는 pytest 테스트까지 통과했으면 true. "
+                    + "입출력 비교 문제이거나 채점이 끝나지 않았거나 확인하지 못했으면 null", example = "false")
             Boolean tamperSuspected
     ) {
     }

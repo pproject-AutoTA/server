@@ -253,6 +253,162 @@ class VerdictTest(unittest.TestCase):
             self.assertEqual(done.stdout, b"")
 
 
+def pytest_request(code, public=None, hidden=None, names=(("test_add", True),), cpu_ms=3000, memory_mb=128):
+    """names: (함수 이름, 공개 여부) 목록."""
+    return {
+        "judgeMode": "PYTEST",
+        "code": textwrap.dedent(code),
+        "publicTestCode": public,
+        "hiddenTestCode": hidden,
+        "cpuTimeLimitMs": cpu_ms,
+        "memoryLimitMb": memory_mb,
+        "testcases": [
+            {"no": i, "input": "", "expectedOutput": "", "name": name, "isPublic": is_public}
+            for i, (name, is_public) in enumerate(names, 1)
+        ],
+    }
+
+
+ADD_TEST = "from solution import add\n\ndef test_add():\n    assert add(1, 2) == 3\n"
+
+
+def judge_pytest(code, public=ADD_TEST, hidden=None, names=(("test_add", True),), cpu_ms=3000, memory_mb=128):
+    """케이스별 결과 dict 목록과 tamperSuspected를 돌려준다."""
+    request = pytest_request(code, public, hidden, names, cpu_ms, memory_mb)
+    done = run_container(json.dumps(request).encode(), memory_mb)
+    if done.returncode != 0:
+        raise AssertionError(f"종료 코드 {done.returncode}: {done.stderr.decode(errors='replace')}")
+    *results, last = [json.loads(line) for line in done.stdout.decode().splitlines()]
+    if [r.get("no") for r in results] != list(range(1, len(names) + 1)) or list(last) != ["tamperSuspected"]:
+        raise AssertionError(f"출력 모양이 다르다: {results} {last}")
+    return results, last["tamperSuspected"]
+
+
+class PytestTest(unittest.TestCase):
+    """pytest 채점(SUB-05). 케이스 하나가 테스트 함수 하나다."""
+
+    def assert_case(self, code, verdict, message="", tampered=False, **options):
+        results, suspected = judge_pytest(code, **options)
+        self.assertEqual((verdicts(results), suspected), ([verdict], tampered), results)
+        self.assertIn(message, results[0]["actualOutput"])
+        return results[0]
+
+    def test_pass(self):
+        result = self.assert_case("def add(a, b): return a + b", "AC")
+        self.assertEqual(result["actualOutput"], "")
+
+    def test_assertion_is_wa(self):
+        self.assert_case("def add(a, b): return a - b", "WA", "assert -1 == 3")
+
+    def test_errors_are_re(self):
+        for code, message in (
+            ("def add(a, b): return a + None", "TypeError"),
+            ("def add(a,b:", "SyntaxError: '(' was never closed"),
+            ("def sub(): pass", "ImportError: cannot import name 'add'"),
+        ):
+            with self.subTest(code=code):
+                self.assert_case(code, "RE", message)
+
+    def test_loop_is_tle_and_next_case_still_runs(self):
+        tests = "from solution import f\ndef test_loop(): f(1)\ndef test_ok(): f(0)\n"
+        results, suspected = judge_pytest(
+            "def f(n):\n    while n: pass\n", tests, names=(("test_loop", True), ("test_ok", True)), cpu_ms=2000)
+        self.assertEqual((verdicts(results), suspected), (["TLE", "AC"], False), results)
+
+    def test_memory_blowup_is_mle(self):
+        self.assert_case("def add(a, b): return [0] * 10**9", "MLE")
+
+    def test_exit_is_never_ac(self):
+        for code in (
+            "exit()",
+            "def add(a, b): exit(0)",
+            "import os\ndef add(a, b): os._exit(0)",
+        ):
+            with self.subTest(code=code):
+                self.assert_case(code, "RE")
+
+    def test_student_output_is_not_in_message(self):
+        result = self.assert_case("def add(a, b):\n    print('SECRET')\n    return 9", "WA", "assert 9 == 3")
+        self.assertNotIn("SECRET", result["actualOutput"])
+
+    def test_pass_with_memory_error_on_stderr_is_ac(self):
+        self.assert_case(
+            "import sys\ndef add(a, b):\n    print('MemoryError', file=sys.stderr)\n    return a + b", "AC")
+
+    def test_tampering_is_flagged(self):
+        for code in (
+            "import _pytest.python\n_pytest.python.Function.runtest = lambda self: None\ndef add(a, b): pass",
+            "import os\ndef add(a, b): os._exit(10)",
+        ):
+            with self.subTest(code=code):
+                self.assert_case(code, "AC", tampered=True)
+
+    def test_only_the_file_of_the_case_is_visible(self):
+        tests = "from solution import seen\ndef test_seen():\n    assert seen() == ''\n"
+        results, _ = judge_pytest(
+            "import os\ndef seen(): return ' '.join(sorted(os.listdir('/work')))",
+            tests, tests, (("test_seen", True), ("test_seen", False)))
+        self.assertIn("'solution.py test_public.py'", results[0]["actualOutput"])
+        self.assertIn("'solution.py test_hidden.py'", results[1]["actualOutput"])
+
+    def test_same_name_in_both_files(self):
+        hidden = ADD_TEST.replace("== 3", "== 4")
+        results, _ = judge_pytest(
+            "def add(a, b): return a + b", ADD_TEST, hidden, (("test_add", True), ("test_add", False)))
+        self.assertEqual(verdicts(results), ["AC", "WA"], results)
+
+    def test_parametrize_fails_if_any_value_fails(self):
+        # 값마다 케이스로 나누지는 않는다. 앞의 실패를 뒤의 통과가 덮으면 안 된다.
+        tests = "import pytest\n@pytest.mark.parametrize('n', [%s])\ndef test_n(n):\n    assert n == 1\n"
+        for values, verdict in (("2, 1", "WA"), ("1, 2", "WA"), ("1, 1", "AC")):
+            with self.subTest(values=values):
+                self.assert_case("", verdict, public=tests % values, names=(("test_n", True),))
+
+    def test_skipping_or_stopping_midway_is_re(self):
+        # 첫 값만 맞히고 나머지를 건너뛰거나 pytest를 멈추는 코드가 통과하면 안 된다.
+        values = ("import pytest\nfrom solution import add\n@pytest.mark.parametrize('a, b, c', [(1, 2, 3), (2, 3, 5)])\n"
+                  "def test_add(a, b, c):\n    assert add(a, b) == c\n")
+        subtests = ("from solution import add\ndef test_add(subtests):\n"
+                    "    with subtests.test():\n        assert add(2, 3) == 5\n")
+        for escape in ("pytest.skip()", "pytest.xfail()", "pytest.exit('x')", "raise KeyboardInterrupt",
+                       "raise unittest.SkipTest"):
+            for tests in (values, subtests):
+                with self.subTest(escape=escape, subtests=tests is subtests):
+                    code = f"import pytest, unittest\ndef add(a, b):\n    if a == 1: return 3\n    {escape}\n"
+                    self.assert_case(code, "RE", public=tests)
+
+    def test_closed_stdout_is_still_ac(self):
+        for line in ("sys.stdout.close()", "sys.stdout = None"):
+            with self.subTest(line=line):
+                self.assert_case(f"import sys\ndef add(a, b):\n    {line}\n    return a + b\n", "AC")
+
+    def test_non_ascii_name_and_fixture(self):
+        tests = "import pytest\n@pytest.fixture\ndef n(): return 1\ndef test_합(n):\n    assert n == 1\n"
+        self.assert_case("", "AC", public=tests, names=(("test_합", True),))
+
+    def test_contract_example(self):
+        request = (CONTRACTS / "examples" / "judge-request-pytest.json").read_bytes()
+        example = json.loads((CONTRACTS / "examples" / "judge-result-done-pytest.json").read_text("utf-8"))
+        done = run_container(request, 128)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        *results, last = [json.loads(line) for line in done.stdout.decode().splitlines()]
+        self.assertEqual([(r["no"], r["verdict"]) for r in results], [(1, "AC"), (2, "AC")])
+        self.assertEqual(last, {"tamperSuspected": False})
+        for r in results:
+            self.assertEqual(set(r) - {"stderr"}, set(example["cases"][0]))
+
+    def test_bad_pytest_request_exits_2(self):
+        def broken(**changes):
+            return pytest_request("", ADD_TEST) | changes
+
+        no_name, wrong_file = broken(), broken()
+        del no_name["testcases"][0]["name"]
+        wrong_file["testcases"][0]["isPublic"] = False
+        for request in (broken(judgeMode="X"), broken(publicTestCode=1), no_name, wrong_file):
+            done = run_container(json.dumps(request).encode())
+            self.assertEqual((done.returncode, done.stdout), (2, b""), done.stderr)
+
+
 class AttackTest(unittest.TestCase):
     """기획서 성공 지표의 공격 5종. 막히고, 같은 컨테이너의 다음 케이스는 정상 채점돼야 한다."""
 

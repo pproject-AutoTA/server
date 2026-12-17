@@ -31,9 +31,13 @@
           },
           "cpuTimeMs": { "type": "integer", "minimum": 0, "description": "케이스 프로세스 CPU 시간(user+sys). SKIPPED면 생략" },
           "memoryKb": { "type": "integer", "minimum": 0, "description": "케이스 프로세스 최대 RSS. SKIPPED면 생략" },
-          "actualOutput": { "type": "string", "maxLength": 1024, "description": "실제 출력 앞 1KB" }
+          "actualOutput": { "type": "string", "maxLength": 1024, "description": "실제 출력 앞 1KB. PYTEST면 실패 메시지 앞 1KB(통과면 빈 문자열)" }
         }
       }
+    },
+    "tamperSuspected": {
+      "type": "boolean",
+      "description": "PYTEST의 DONE에만 있다. 반드시 실패해야 하는 실행이 통과했으면 true. 확인하지 못했으면 생략"
     },
     "error": {
       "type": "object",

@@ -87,6 +87,42 @@ class ResultAssemblerTest {
     }
 
     @Test
+    void pytest는_마지막_줄에서_변조_의심을_읽는다() throws Exception {
+        for (boolean suspected : List.of(true, false)) {
+            Judgement result = assembler.assemble(Fixtures.pytestRequest(1, 2),
+                    exited(0, line(1, "AC"), line(2, "WA"), "{\"tamperSuspected\": " + suspected + "}"));
+
+            assertThat(result.verdict()).isEqualTo(Verdict.WA);
+            assertThat(result.cases()).hasSize(2);
+            assertThat(result.tamperSuspected()).isEqualTo(suspected);
+        }
+    }
+
+    @Test
+    void pytest_컨테이너가_도중에_죽으면_변조_의심은_모른다() throws Exception {
+        Judgement inCase = assembler.assemble(Fixtures.pytestRequest(1, 2), exited(137, line(1, "AC")));
+        Judgement inCheck = assembler.assemble(Fixtures.pytestRequest(1, 2),
+                exited(137, line(1, "AC"), line(2, "AC")));
+
+        assertThat(inCase.cases()).extracting(CaseResult::verdict).containsExactly(Verdict.AC, Verdict.RE);
+        assertThat(inCase.tamperSuspected()).isNull();
+        assertThat(inCheck.verdict()).isEqualTo(Verdict.AC);
+        assertThat(inCheck.tamperSuspected()).isNull();
+    }
+
+    @Test
+    void pytest_결과에_변조_확인_줄이_없거나_깨졌으면_채점_실패다() {
+        for (String[] lines : List.of(
+                new String[]{line(1, "AC")},
+                new String[]{line(1, "AC"), line(2, "AC")},
+                new String[]{line(1, "AC"), "{not json"})) {
+            RunnerException e = catchThrowableOfType(RunnerException.class,
+                    () -> assembler.assemble(Fixtures.pytestRequest(1), exited(0, lines)));
+            assertThat(e.retryable()).isTrue();
+        }
+    }
+
+    @Test
     void 요청_형식_오류는_재시도하지_않는다() {
         RunOutput output = new RunOutput(ResultAssembler.EXIT_BAD_REQUEST, false, List.of(), "요청 형식 오류: code는 문자열이어야 한다");
 
