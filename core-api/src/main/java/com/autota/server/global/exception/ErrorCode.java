@@ -26,9 +26,9 @@ public enum ErrorCode {
     CODE_TOO_LARGE(HttpStatus.BAD_REQUEST, "SUBMISSION-004", "코드가 너무 큽니다"),
     SUBMISSION_FORBIDDEN(HttpStatus.FORBIDDEN, "SUBMISSION-005", "해당 제출에 대한 권한이 없습니다"),
 
-    // RUN-003(코드 실행을 지원하지 않는 문제)은 pytest 문제(PROB-09)가 들어올 때 쓴다.
     RUN_NOT_FOUND(HttpStatus.NOT_FOUND, "RUN-001", "실행 기록을 찾을 수 없습니다"),
     RUN_FORBIDDEN(HttpStatus.FORBIDDEN, "RUN-002", "해당 실행에 대한 권한이 없습니다"),
+    RUN_NOT_SUPPORTED(HttpStatus.CONFLICT, "RUN-003", "코드 실행을 지원하지 않는 문제입니다"),
     RUN_TOO_FREQUENT(HttpStatus.TOO_MANY_REQUESTS, "RUN-004", "잠시 후 다시 실행해 주세요");
 
     private final HttpStatus status;

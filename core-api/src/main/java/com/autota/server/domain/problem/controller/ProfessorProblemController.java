@@ -34,7 +34,11 @@ public class ProfessorProblemController {
     private final ProfessorProblemService professorProblemService;
     private final AwayEventService awayEventService;
 
-    /** 문제 등록. 테스트케이스를 함께 보낸다. */
+    /**
+     * 문제 등록. judgeMode가 STDIO면 테스트케이스를, PYTEST면 테스트 코드를 함께 보낸다.
+     * PYTEST는 두 파일의 최상위 test_ 함수가 하나씩 케이스가 된다. 클래스 안의 테스트는 세지 않고, parametrize는 나누지 않는다.
+     * 테스트에서는 제출 코드를 from solution import 로 불러 쓴다. 시간 제한은 2000ms, 메모리 제한은 128MB 이상이어야 한다.
+     */
     @ApiSuccess(HttpStatus.CREATED)
     @ApiException({ErrorCode.ASSIGNMENT_NOT_FOUND, ErrorCode.COURSE_FORBIDDEN})
     @PostMapping("/assignments/{assignmentId}/problems")

@@ -26,10 +26,11 @@ public class StudentRunController {
     /**
      * 코드 실행. 제출하기 전에 코드를 공개 테스트케이스로 돌려 본다. 접수하고 바로 돌아오며 결과는 실행 결과 조회로 확인한다.
      * 성적과 제출 이력에 남지 않는다. 마감이 지났어도, 재제출 금지 문제여도 쓸 수 있다. 5초에 한 번만 요청할 수 있다.
+     * pytest 문제는 지원하지 않는다.
      */
     @ApiSuccess(HttpStatus.ACCEPTED)
     @ApiException({ErrorCode.CODE_TOO_LARGE, ErrorCode.COURSE_FORBIDDEN, ErrorCode.PROBLEM_NOT_FOUND,
-            ErrorCode.RUN_TOO_FREQUENT})
+            ErrorCode.RUN_NOT_SUPPORTED, ErrorCode.RUN_TOO_FREQUENT})
     @PostMapping("/problems/{problemId}/runs")
     public ApiResponse<RunResponse> run(@AuthenticationPrincipal AuthUser user,
                                         @PathVariable("problemId") long problemId,

@@ -7,6 +7,7 @@ import com.autota.server.domain.course.service.CourseService;
 import com.autota.server.domain.problem.dto.ProblemCreateRequest;
 import com.autota.server.domain.problem.dto.ProblemCreateResponse;
 import com.autota.server.domain.problem.dto.ProfessorProblemResponse;
+import com.autota.server.domain.problem.entity.JudgeMode;
 import com.autota.server.domain.problem.entity.Problem;
 import com.autota.server.domain.problem.entity.ScoringMode;
 import com.autota.server.domain.problem.entity.Testcase;
@@ -32,12 +33,22 @@ public class ProfessorProblemService {
     private final TestcaseRepository testcaseRepository;
     private final AssignmentQueryService assignmentQueryService;
     private final CourseService courseService;
+    private final PytestCaseExtractor pytestCaseExtractor;
 
-    /** 문제와 테스트케이스를 한 번에 등록한다. 그룹은 서버가 1개(100점, RATIO)를 만들어 모든 케이스를 넣는다. */
+    /** 문제와 테스트케이스를 한 번에 등록한다. PYTEST면 테스트 함수가 케이스가 된다. 그룹은 서버가 1개(100점, RATIO)를 만들어 모든 케이스를 넣는다. */
     @Transactional
     public ProblemCreateResponse createProblem(Long assignmentId, ProblemCreateRequest request, AuthUser professor) {
         AssignmentInfo assignment = assignmentQueryService.getInfo(assignmentId); // 없으면 ASSIGNMENT-001
         courseService.checkAccess(assignment.courseId(), professor);              // 남의 수업이면 COURSE-004
+
+        // 읽을 수 없는 테스트 코드면 아무것도 저장하지 않고 400을 낸다.
+        List<String> publicTests = testNames("publicTestCode", request.publicTestCode());
+        List<String> hiddenTests = testNames("hiddenTestCode", request.hiddenTestCode());
+        if (request.judgeMode() == JudgeMode.PYTEST && publicTests.isEmpty() && hiddenTests.isEmpty()) {
+            throw PytestCaseExtractor.invalid(
+                    request.publicTestCode() != null ? "publicTestCode" : "hiddenTestCode",
+                    "최상위에 정의한 test_ 함수가 1개 이상 있어야 합니다");
+        }
 
         // shortcut: 동시에 등록하면 순서가 겹칠 수 있다, 표시 순서를 바꾸는 기능(C7)이 생기면 다시 본다
         int orderNo = (int) problemRepository.countByAssignmentId(assignmentId) + 1;
@@ -50,6 +61,9 @@ public class ProfessorProblemService {
                 request.outputFormat(),
                 request.timeLimitMs(),
                 request.memoryLimitMb(),
+                request.judgeMode(),
+                request.publicTestCode(),
+                request.hiddenTestCode(),
                 request.resubmitAllowed(),
                 orderNo
         ));
@@ -59,13 +73,28 @@ public class ProfessorProblemService {
         );
 
         List<Testcase> testcases = new ArrayList<>();
-        for (int i = 0; i < request.testcases().size(); i++) {
-            ProblemCreateRequest.Testcase t = request.testcases().get(i);
-            testcases.add(Testcase.create(problem, group, t.input(), t.expectedOutput(), t.isPublic(), i + 1));
+        if (request.judgeMode() == JudgeMode.PYTEST) {
+            // 공개 파일의 함수가 앞 번호를 받는다. 파일 안에서는 정의 순서다.
+            for (String name : publicTests) {
+                testcases.add(Testcase.createFunction(problem, group, name, true, testcases.size() + 1));
+            }
+            for (String name : hiddenTests) {
+                testcases.add(Testcase.createFunction(problem, group, name, false, testcases.size() + 1));
+            }
+        } else {
+            for (ProblemCreateRequest.Testcase t : request.testcases()) {
+                testcases.add(Testcase.create(problem, group, t.input(), t.expectedOutput(), t.isPublic(),
+                        testcases.size() + 1));
+            }
         }
         testcaseRepository.saveAll(testcases);
 
-        return new ProblemCreateResponse(problem.getId(), problem.getAssignmentId(), problem.getTitle(), testcases.size());
+        return new ProblemCreateResponse(problem.getId(), problem.getAssignmentId(), problem.getTitle(),
+                problem.getJudgeMode(), testcases.size());
+    }
+
+    private List<String> testNames(String field, String code) {
+        return code == null ? List.of() : pytestCaseExtractor.extract(field, code);
     }
 
     /** 비공개 케이스까지 전부 내린다(응답 testcases에 isPublic=false인 케이스도 포함). */
@@ -78,7 +107,8 @@ public class ProfessorProblemService {
         courseService.checkAccess(assignment.courseId(), professor); // 남의 수업이면 COURSE-004
 
         List<ProfessorProblemResponse.Testcase> testcases = testcaseRepository.findByProblemOrderByOrderNoAsc(problem).stream()
-                .map(t -> new ProfessorProblemResponse.Testcase(t.getOrderNo(), t.getInput(), t.getExpectedOutput(), t.isPublic()))
+                .map(t -> new ProfessorProblemResponse.Testcase(t.getOrderNo(), t.getName(), t.getInput(),
+                        t.getExpectedOutput(), t.isPublic()))
                 .toList();
 
         return new ProfessorProblemResponse(
@@ -89,6 +119,9 @@ public class ProfessorProblemService {
                 problem.getDescription(),
                 problem.getInputFormat(),
                 problem.getOutputFormat(),
+                problem.getJudgeMode(),
+                problem.getPublicTestCode(),
+                problem.getHiddenTestCode(),
                 problem.getCpuTimeLimitMs(),
                 problem.getMemoryLimitMb(),
                 problem.isAllowResubmit(),

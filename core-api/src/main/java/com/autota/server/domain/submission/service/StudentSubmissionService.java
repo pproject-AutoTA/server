@@ -104,7 +104,7 @@ public class StudentSubmissionService {
                     .map(t -> {
                         SubmissionCaseResult r = results.get(t.id());
                         return new MySubmissionDetailResponse.Testcase(t.no(), t.isPublic(), r.getVerdict(),
-                                r.getCpuTimeMs(), t.input(), t.expectedOutput(), r.getActualOutput());
+                                r.getCpuTimeMs(), t.name(), t.input(), t.expectedOutput(), r.getActualOutput());
                     })
                     .toList();
         }
@@ -112,6 +112,7 @@ public class StudentSubmissionService {
         return new MySubmissionDetailResponse(
                 s.getId(),
                 s.getProblemId(),
+                problem.judgeMode(),
                 s.getStatus(),
                 s.getVerdict(),
                 s.getCode(),
@@ -176,8 +177,9 @@ public class StudentSubmissionService {
             judgePublisher.publish(new JudgeRequest(submission.getId(), problemId, JudgeRequest.LANGUAGE, code,
                     problem.cpuTimeLimitMs(), problem.memoryLimitMb(),
                     problem.testcases().stream()
-                            .map(t -> new JudgeRequest.Testcase(t.no(), t.input(), t.expectedOutput())).toList(),
-                    Instant.now()));
+                            .map(t -> new JudgeRequest.Testcase(t.no(), t.input(), t.expectedOutput(), t.name(),
+                                    t.isPublic())).toList(),
+                    Instant.now(), problem.judgeMode(), problem.publicTestCode(), problem.hiddenTestCode()));
         } catch (RuntimeException e) {
             // PENDING으로 두면 재제출 금지 문제에서 학생이 막힌다. 이 저장마저 실패하면 다음 제출 때 failStaleUnfinished가 푼다.
             submission.markFailed();

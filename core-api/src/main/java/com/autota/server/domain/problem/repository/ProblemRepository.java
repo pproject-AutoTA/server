@@ -22,7 +22,7 @@ public interface ProblemRepository extends JpaRepository<Problem, Long> {
     /** 여러 과제의 문제를 케이스 수와 함께 한 번에 가져온다. 과제 안 표시 순서대로. */
     @Query("""
             select new com.autota.server.domain.problem.dto.ProblemSummary(
-                p.id, p.assignmentId, p.title, p.allowResubmit,
+                p.id, p.assignmentId, p.title, p.judgeMode, p.allowResubmit,
                 (select count(t) from Testcase t where t.problem = p))
             from Problem p
             where p.assignmentId in :assignmentIds

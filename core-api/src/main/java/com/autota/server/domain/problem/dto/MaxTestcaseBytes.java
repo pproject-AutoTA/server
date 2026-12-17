@@ -32,7 +32,7 @@ public @interface MaxTestcaseBytes {
         @Override
         public boolean isValid(List<ProblemCreateRequest.Testcase> testcases, ConstraintValidatorContext context) {
             if (testcases == null) {
-                return true; // 누락은 @NotEmpty가 잡는다
+                return true; // 누락은 @ValidJudgeMode가 잡는다
             }
             long total = 0;
             for (ProblemCreateRequest.Testcase t : testcases) {

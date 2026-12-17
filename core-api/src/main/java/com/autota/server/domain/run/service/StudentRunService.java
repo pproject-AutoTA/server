@@ -4,6 +4,7 @@ import com.autota.server.domain.assignment.service.AssignmentQueryService;
 import com.autota.server.domain.auth.jwt.AuthUser;
 import com.autota.server.domain.course.service.CourseService;
 import com.autota.server.domain.problem.dto.ProblemJudgeInfo;
+import com.autota.server.domain.problem.entity.JudgeMode;
 import com.autota.server.domain.problem.service.ProblemQueryService;
 import com.autota.server.domain.run.dto.RunDetailResponse;
 import com.autota.server.domain.run.dto.RunResponse;
@@ -74,6 +75,9 @@ public class StudentRunService {
 
         ProblemJudgeInfo problem = problemQueryService.getJudgeInfo(problemId);
         courseService.checkAccess(assignmentQueryService.getInfo(problem.assignmentId()).courseId(), user);
+        if (problem.judgeMode() == JudgeMode.PYTEST) {
+            throw new BusinessException(ErrorCode.RUN_NOT_SUPPORTED);
+        }
 
         // shortcut: 동시에 두 번 누르면 둘 다 통과할 수 있다, 실제로 부담이 되면 학생별 잠금으로 막는다
         Instant now = Instant.now();

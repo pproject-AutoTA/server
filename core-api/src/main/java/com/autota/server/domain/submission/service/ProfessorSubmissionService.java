@@ -94,7 +94,7 @@ public class ProfessorSubmissionService {
                 .map(t -> {
                     SubmissionCaseResult r = results.get(t.id());
                     return new MySubmissionDetailResponse.Testcase(t.no(), t.isPublic(), r.getVerdict(),
-                            r.getCpuTimeMs(), t.input(), t.expectedOutput(), r.getActualOutput());
+                            r.getCpuTimeMs(), t.name(), t.input(), t.expectedOutput(), r.getActualOutput());
                 })
                 .toList();
         Optional<UserSummary> student = userService.findSummaries(List.of(s.getStudentId())).stream().findFirst();

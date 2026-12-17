@@ -34,7 +34,8 @@ public class StudentProblemService {
         courseService.checkAccess(assignment.courseId(), student); // 참여하지 않은 수업이면 COURSE-004
 
         List<StudentProblemResponse.Testcase> testcases = testcaseRepository.findPublicByProblem(problem).stream()
-                .map(t -> new StudentProblemResponse.Testcase(t.getOrderNo(), t.getInput(), t.getExpectedOutput()))
+                .map(t -> new StudentProblemResponse.Testcase(t.getOrderNo(), t.getName(), t.getInput(),
+                        t.getExpectedOutput()))
                 .toList();
 
         return new StudentProblemResponse(
@@ -45,6 +46,8 @@ public class StudentProblemService {
                 problem.getDescription(),
                 problem.getInputFormat(),
                 problem.getOutputFormat(),
+                problem.getJudgeMode(),
+                problem.getPublicTestCode(),
                 problem.getCpuTimeLimitMs(),
                 problem.getMemoryLimitMb(),
                 problem.isAllowResubmit(),

@@ -22,7 +22,7 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(BusinessException.class)
     public ResponseEntity<ApiErrorResponse> handleBusiness(BusinessException e, HttpServletRequest request) {
-        return build(e.getErrorCode(), request);
+        return build(e.getErrorCode(), request, e.getErrors());
     }
 
     /** @Valid 검증 실패: 필드별 사유를 errors로 내려준다. */
