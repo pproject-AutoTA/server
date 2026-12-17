@@ -69,6 +69,9 @@ erDiagram
         text title
         int cpu_time_limit_ms
         int memory_limit_mb
+        varchar judge_mode "STDIO·PYTEST"
+        text public_test_code "PYTEST"
+        text hidden_test_code "PYTEST"
         boolean allow_resubmit
         varchar status "PUBLISHED·DRAFT(C7)"
     }
@@ -84,6 +87,7 @@ erDiagram
         bigint group_id FK
         text input
         text expected_output
+        text name "PYTEST"
         boolean is_public
     }
     submissions {
@@ -93,6 +97,7 @@ erDiagram
         text code
         varchar status "PENDING·RUNNING·DONE·FAILED"
         varchar verdict "AC·WA·TLE·MLE·RE"
+        boolean tamper_suspected "PYTEST"
         timestamptz submitted_at
     }
     submission_case_results {
@@ -251,6 +256,9 @@ erDiagram
 | output_format | text | NOT NULL | API 필수 |
 | cpu_time_limit_ms | int | NOT NULL | CPU 시간 기준(ADR 0004). API `timeLimitMs` |
 | memory_limit_mb | int | NOT NULL | |
+| judge_mode | varchar(16) | NOT NULL DEFAULT 'STDIO', CHECK | 채점 방식(PROB-09). `STDIO`(입출력 비교) `PYTEST` |
+| public_test_code | text | NULL | `PYTEST`의 공개 테스트 파일. 학생에게 보인다. 64KB 이하 |
+| hidden_test_code | text | NULL | `PYTEST`의 비공개 테스트 파일. 학생에게 내리지 않는다. 64KB 이하 |
 | allow_resubmit | boolean | NOT NULL DEFAULT true | false면 두 번째 제출 409 |
 | status | varchar(16) | NOT NULL, CHECK | `PUBLISHED`. C7에서 `DRAFT` 추가 |
 | order_no | int | NOT NULL | 과제 안 표시 순서 |
@@ -277,12 +285,15 @@ Must의 문제 등록 API에는 그룹 입력이 없다. 등록 시 그룹 1개(
 | id | bigint | PK | |
 | problem_id | bigint | FK problems, NOT NULL | 그룹을 거치지 않고 바로 조회하려고 중복 보유 |
 | group_id | bigint | FK testcase_groups, NOT NULL | |
-| input | text | NOT NULL | |
-| expected_output | text | NOT NULL | |
+| input | text | NOT NULL | `PYTEST` 케이스는 빈 문자열. API는 `null` |
+| expected_output | text | NOT NULL | 위와 같음 |
+| name | text | NULL | `PYTEST` 케이스의 테스트 함수 이름. 이 값이 있으면 `PYTEST` 케이스다 |
 | is_public | boolean | NOT NULL | 비공개는 학생에게 통과 개수만 |
 | order_no | int | NOT NULL | 응답의 `testcases[].no` |
 
 `UNIQUE (problem_id, order_no)`. `problem_id`가 그룹의 문제와 어긋나지 않도록 `FOREIGN KEY (group_id, problem_id) REFERENCES testcase_groups (id, problem_id)`를 건다. 케이스 1건 이상은 API 검증으로 막는다. 제출이 생긴 문제의 케이스 수정은 C7 범위 밖.
+
+`PYTEST` 문제의 케이스는 core-api가 등록할 때 두 테스트 파일의 최상위 `test_` 함수에서 만든다. 함수 하나가 케이스 하나다. 번호는 공개 파일이 먼저이고 파일 안에서는 정의 순서다. 공개 파일과 비공개 파일에 같은 이름의 함수가 있어도 된다. `input`·`expected_output`을 NULL 허용으로 바꾸지 않은 이유는 운영의 `ddl-auto: update`가 이미 있는 컬럼의 NOT NULL을 풀지 못해서다.
 
 ### submissions
 

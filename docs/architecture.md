@@ -31,6 +31,8 @@ flowchart LR
 3. `lint-worker`가 `lint.queue`에서 꺼내 허용 요소를 검사하고 FLAG 결과를 `result.queue`로 보낸다. core-api는 이 결과를 기다리지 않는다. 판정은 LintResult 없이 확정된다.
 4. core-api가 `result.queue`를 받아 저장한다. 큐는 at-least-once라 같은 메시지가 두 번 올 수 있다. 중복 제거 키는 `submission_id`만이 아니라 **`(submission_id, 결과 종류)`**다. 제출 하나에 JudgeStarted·JudgeResult·LintResult가 따로 오기 때문이다. 중복 제거는 DB 제약(유니크) 또는 상태 전이 조건으로 한다(`contracts/README.md`, `docs/erd.md` §5).
 
+pytest 문제(PROB-09, SUB-05)도 같은 경로를 탄다. core-api는 등록할 때 테스트 파일의 구문을 읽어 테스트 함수마다 케이스를 만들고(실행하지 않는다. 이를 위해 core-api 이미지에 `python3-minimal`이 들어 있다), 채점 요청에 테스트 파일을 싣는다. 채점 컨테이너는 케이스마다 pytest를 새로 띄워 함수 하나를 실행한다. 판정과 변조 의심 규칙은 `contracts/README.md` "pytest 채점"에 있다.
+
 제출 전 코드 실행(SUB-08)은 같은 경로를 큐만 바꿔 탄다. core-api가 공개 테스트케이스만 실어 `run.queue`에 넣고, judge-worker가 같은 채점 이미지로 돌린 뒤 `RunStarted`·`RunResult`를 `run.result.queue`로 보낸다. 큐를 나눈 것은 실행 요청이 몰려도 제출 채점이 밀리지 않게 하기 위해서다. 워커는 `judge.queue`가 비어 있을 때만 실행을 시작한다. 실행은 재시도하지 않고 성적·제출 이력에 남지 않는다(`contracts/README.md` "코드 실행"). 그림에는 넣지 않았다.
 
 워커는 core-api를 호출하지 않는다. 의존은 core-api → 큐 → 워커 → 큐 → core-api 한 방향이다.
@@ -44,7 +46,7 @@ flowchart LR
 | lint-worker | Python | `lint-worker/` | `lint.queue` 소비, `ast` 기반 허용 요소 검사, 결과 발행. S1 | A |
 | web | React | `autota-web` 저장소 | 학생·교수·관리자 화면. 앱 하나에 역할별 라우트 | 프론트 |
 
-`judge-image/`는 서비스가 아니라 judge-worker가 띄우는 채점 컨테이너의 이미지다(B 담당). python:3.12-slim 위에 실행 스크립트가 들어 있고, 입력 주입·CPU 시간과 메모리 상한·종료 코드 기록을 맡는다.
+`judge-image/`는 서비스가 아니라 judge-worker가 띄우는 채점 컨테이너의 이미지다(B 담당). python:3.12-slim 위에 실행 스크립트와 pytest가 들어 있고, 입력 주입·CPU 시간과 메모리 상한·종료 코드 기록을 맡는다.
 
 서비스마다 독립 Gradle(또는 Python) 프로젝트이고 각자 이미지로 빌드한다. 다른 서비스의 코드를 import하지 않는다. 서비스 사이에서 공유하는 것은 `contracts/`의 메시지 정의뿐이다.
 
