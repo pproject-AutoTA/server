@@ -52,6 +52,11 @@ springdoc:
     # 새로고침해도 입력한 토큰을 유지한다
     persist-authorization: true
 
+pytest:
+  # pytest 파일의 테스트 함수 이름을 읽는 Python 명령(PROB-09). 인자가 있으면 쉼표로 잇는다.
+  # 배포 이미지는 메모리 상한을 거는 명령으로 덮어쓴다(Dockerfile의 PYTEST_PYTHONCOMMAND).
+  python-command: python3
+
 judge-image:
   # 채점 이미지(judge-image/)의 Python 버전과 설치한 외부 패키지. 채점 환경 패키지 조회(PROB-10)가 그대로 내려 준다.
   # 이미지의 Python 버전이나 설치 목록을 바꾸는 PR에서 함께 고친다. core-api는 이미지를 들여다볼 수 없다.
