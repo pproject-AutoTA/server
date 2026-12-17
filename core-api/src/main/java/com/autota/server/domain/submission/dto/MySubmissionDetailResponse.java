@@ -1,5 +1,6 @@
 package com.autota.server.domain.submission.dto;
 
+import com.autota.server.domain.problem.entity.JudgeMode;
 import com.autota.server.domain.submission.entity.SubmissionStatus;
 import com.autota.server.domain.submission.entity.Verdict;
 import com.fasterxml.jackson.annotation.JsonProperty;
@@ -12,6 +13,7 @@ import java.util.List;
 public record MySubmissionDetailResponse(
         Long id,
         Long problemId,
+        JudgeMode judgeMode,
         SubmissionStatus status,
         Verdict verdict,           // DONE이 아니면 null
         String code,
@@ -32,9 +34,10 @@ public record MySubmissionDetailResponse(
             boolean isPublic,
             Verdict verdict,
             Integer timeMs,        // SKIPPED면 null
-            String input,
-            String expectedOutput,
-            String actualOutput    // 1KB까지
+            String name,           // 테스트 함수 이름. STDIO면 null
+            String input,          // PYTEST면 null
+            String expectedOutput, // PYTEST면 null
+            String actualOutput    // 1KB까지. PYTEST면 실패 메시지이고, 통과하면 빈 문자열
     ) {
     }
 }
