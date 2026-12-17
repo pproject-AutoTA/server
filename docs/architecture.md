@@ -118,7 +118,7 @@ NetworkPolicy는 정책을 지원하는 네트워크 플러그인이 없으면 �
 
 | 구성 요소 | 어디서 |
 | --- | --- |
-| core-api, judge-worker | compose 서비스. lint-worker는 코드가 들어오면 추가한다 |
+| core-api, judge-worker, lint-worker | compose 서비스. lint-worker는 `lint.queue`에 붙어 기다린다. core-api가 `LintRequest`를 보내기 전(S1 전)에는 받는 메시지가 없다 |
 | RabbitMQ | compose 서비스 |
 | PostgreSQL | compose 서비스. `sql/`의 `*.sql`로 초기화한다. `sql/schema.sql`이 들어오기 전까지 테이블은 compose의 core-api가 뜰 때 Hibernate가 만든다(`ddl-auto: update`를 compose가 준다). `sql/seed.sql`도 아직 없어서 처음 띄우면 계정이 없다 |
 | judge-image | compose가 먼저 빌드한다. judge-worker가 기동 전에 이미지가 있어야 한다 |

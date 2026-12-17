@@ -1,0 +1,79 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: lint-worker
+  namespace: autota
+  labels:
+    app: lint-worker
+spec:
+  # 워커 하나가 한 번에 한 건을 검사한다(prefetch 1). 처리량은 이 수로 늘린다. 여럿이 같이 떠도 된다.
+  replicas: 1
+  # 헬스 엔드포인트가 없어 프로브를 걸지 않는다(lint-worker/README.md). 대신 뜬 뒤 이만큼 버텨야 준비된 것으로 본다.
+  # 설정이 틀리면(계정 변수 없음, CA 파일 없음) 뜨자마자 끝나므로, 그런 배포는 롤아웃이 끝나지 않고 옛 워커가 남는다.
+  # 브로커에 붙지 못하는 것은 이것으로 잡히지 않는다. 프로세스가 살아서 5초마다 다시 붙기 때문이다. 로그로 본다(deploy/README.md).
+  minReadySeconds: 15
+  selector:
+    matchLabels:
+      app: lint-worker
+  template:
+    metadata:
+      labels:
+        app: lint-worker
+    spec:
+      # K8s API를 쓰지 않는다. 토큰을 Pod에 넣지 않는다.
+      automountServiceAccountToken: false
+      # GHCR 패키지가 비공개일 때 쓴다(deploy/README.md).
+      imagePullSecrets:
+        - name: ghcr-pull
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: lint-worker
+          # 태그는 kustomization.yaml의 images에서 정한다.
+          image: ghcr.io/pproject-autota/lint-worker
+          env:
+            # 운영 RabbitMQ(학교 EC2의 탄력 IP, infra/ec2/README.md). AMQPS만 받는다.
+            - name: RABBITMQ_HOST
+              value: "54.180.222.74"
+            # CA 파일을 줘도 포트는 바뀌지 않는다. 빠뜨리면 5672로 붙으려다 실패를 반복한다.
+            - name: RABBITMQ_PORT
+              value: "5671"
+            # 자체 서명 CA라 broker-ca의 ca.pem으로 서버 인증서와 주소를 검증한다.
+            - name: RABBITMQ_CA_FILE
+              value: "/etc/autota/broker/ca.pem"
+            # 브로커 계정. core-api·judge-worker와 같은 Secret을 쓴다(deploy/README.md).
+            # Secret의 키가 SPRING_ 으로 시작해서 envFrom으로는 못 받는다. 이름을 바꿔 넣는다.
+            - name: RABBITMQ_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: broker-secret
+                  key: SPRING_RABBITMQ_USERNAME
+            - name: RABBITMQ_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: broker-secret
+                  key: SPRING_RABBITMQ_PASSWORD
+          resources:
+            requests:
+              cpu: 20m
+              memory: 64Mi
+            # 대기 중 약 18MB, 가장 무거운 제출에서 105MB였다(lint-worker/README.md).
+            limits:
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            # 파일을 쓰지 않는다.
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: broker-ca
+              mountPath: /etc/autota/broker
+              readOnly: true
+      volumes:
+        - name: broker-ca
+          secret:
+            secretName: broker-ca

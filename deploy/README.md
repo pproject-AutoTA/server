@@ -8,6 +8,7 @@ AKS에 올리는 K8s 매니페스트. 클러스터는 `infra/terraform/`으로 �
 | `bootstrap/judge.yaml` | 채점 Job이 뜨는 `judge` 네임스페이스, NetworkPolicy, judge-worker 계정과 권한 | 사람이 한 번 |
 | `core-api/` | core-api Deployment·Service | GitHub Actions (`develop` push) |
 | `judge-worker/` | judge-worker Deployment | GitHub Actions (`develop` push) |
+| `lint-worker/` | lint-worker Deployment | GitHub Actions (`develop` push) |
 | `edge/` | 외부 진입 프록시(Caddy). HTTPS 인증서를 받아 core-api로 넘긴다 | 사람이 한 번 |
 
 Secret은 저장소에 두지 않는다. 아래 명령으로 사람이 직접 만든다.
@@ -142,6 +143,23 @@ kubectl -n judge get jobs,pods --watch
 - 채점 노드가 0대면 Job이 뜨지 못하고, 제출은 `SCHEDULE_TIMEOUT`으로 4번 시도한 뒤 `FAILED`가 된다.
 - 브로커 Secret(`broker-secret`, `broker-ca`)은 core-api와 같이 쓴다(2-1).
 
+### 4-3. 허용 요소 검사 (lint-worker)
+
+따로 만들 것은 없다. 브로커 Secret(`broker-secret`, `broker-ca`)과 `ghcr-pull`은 core-api와 같이 쓴다(2-1, 3). `broker-secret`의 키가 `SPRING_`으로 시작해서 매니페스트가 이름을 바꿔 넣는다. K8s API를 쓰지 않아 계정과 권한도 필요 없다.
+
+워크플로가 배포한다. 손으로 적용할 때는 `deploy/lint-worker/kustomization.yaml`의 `newTag`를 GHCR에 있는 커밋 SHA로 바꾼 뒤 적용한다. 이 변경은 커밋하지 않는다.
+
+```bash
+kubectl apply -k deploy/lint-worker
+kubectl -n autota rollout status deployment/lint-worker
+# "lint.queue 소비를 시작한다"가 보여야 한다
+kubectl -n autota logs deployment/lint-worker --tail=20
+```
+
+- 헬스 엔드포인트가 없어 프로브를 걸지 않았다. 설정이 틀려 뜨자마자 끝나는 배포는 롤아웃이 끝나지 않아 드러난다(`minReadySeconds`). 브로커에 붙지 못하는 것은 드러나지 않는다. 프로세스가 살아서 5초마다 다시 붙기 때문이다. 로그의 `브로커와 끊겼다` 경고나 운영 현황(`GET /api/v1/admin/status`)의 lint 워커 수로 본다.
+- GHCR의 `lint-worker` 패키지는 워크플로가 처음 푸시할 때 생긴다. 비공개로 생기면 `ghcr-pull`의 토큰이 이 패키지를 읽을 수 있어야 한다. 못 읽으면 Pod가 `ImagePullBackOff`에 머문다.
+- core-api가 `LintRequest`를 보내기 전에는 붙어서 기다리기만 한다.
+
 ### 5. 계정 넣기
 
 테이블은 Hibernate가 만들지만 비어 있다. 회원가입 API가 없어(ADR 0007) 계정이 없으면 모든 API가 401이다. `sql/seed.sql`이 생기기 전까지는 bcrypt로 해시한 가짜 계정을 Supabase SQL 편집기로 직접 넣는다. 실제 학생·교수 정보는 넣지 않는다.
@@ -196,6 +214,8 @@ gh variable set AKS_DEPLOY --body true    # 다시 올린 뒤
 
 ```bash
 gh workflow run core-api.yml --ref develop
+gh workflow run judge-worker.yml --ref develop
+gh workflow run lint-worker.yml --ref develop
 ```
 
 ## 배포 계정 토큰 바꾸기

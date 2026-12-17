@@ -1,0 +1,111 @@
+# lint-worker 테스트, 이미지 푸시, 배포.
+#   PR            테스트 → 이미지 빌드, 매니페스트 렌더링
+#   develop push  위 과정 → GHCR에 푸시 → AKS 배포
+#   수동 실행     develop에서 실행하면 push와 같다.
+# 테스트는 실행 이미지와 같은 python:3.12-slim 컨테이너에서 돌린다. Python 버전이 다르면 구문 트리의 노드 이름이 달라진다.
+# 배포 잡은 저장소 변수 AKS_DEPLOY가 true일 때만 돈다(deploy/README.md).
+# paths 필터로 도는 워크플로라 브랜치 보호의 필수 체크로 걸지 않는다(git-convention §4).
+
+name: lint-worker
+
+on:
+  pull_request:
+    paths:
+      - lint-worker/**
+      - contracts/**
+      - deploy/lint-worker/**
+      - .github/workflows/lint-worker.yml
+  push:
+    branches: [develop]
+    paths:
+      - lint-worker/**
+      - contracts/**
+      - deploy/lint-worker/**
+      - .github/workflows/lint-worker.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lint-worker-${{ github.ref }}
+  # PR은 새 커밋이 오면 앞의 실행을 끊는다. develop은 이미지 푸시가 중간에 끊기지 않게 둔다.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      # 테스트가 ../contracts의 스키마를 읽으므로 저장소 전체를 마운트한다. 읽기 전용이라 캐시 파일도 남지 않는다.
+      - name: 테스트
+        run: |
+          docker run --rm -v "$PWD:/repo:ro" -w /repo/lint-worker -e PYTHONDONTWRITEBYTECODE=1 python:3.12-slim \
+            sh -c "pip install --no-cache-dir --quiet --root-user-action=ignore -r requirements-dev.txt && python -m unittest discover -s tests"
+      - name: 실행 이미지 빌드
+        run: docker build -t lint-worker lint-worker
+      # 이미지가 뜨는지만 본다. 큐 없이 한 번 검사하는 명령이라 브로커가 필요 없다.
+      - name: 실행 이미지 확인
+        run: |
+          printf 'print(eval("1"))\n' > "$RUNNER_TEMP/sample.py"
+          docker run --rm --read-only -v "$RUNNER_TEMP/sample.py:/sample.py:ro" lint-worker check /sample.py | grep -q 'call:eval'
+      # 매니페스트가 깨졌으면 머지 전에 잡는다.
+      - name: 매니페스트 렌더링
+        working-directory: deploy
+        run: kubectl kustomize lint-worker > /dev/null
+
+  image:
+    # develop의 push와 수동 실행에서만 올린다. 다른 브랜치에서 수동 실행하면 빌드만 한다.
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/develop'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v7
+        with:
+          context: lint-worker
+          push: true
+          tags: ghcr.io/pproject-autota/lint-worker:${{ github.sha }}
+          cache-from: type=gha,scope=lint-worker
+          cache-to: type=gha,scope=lint-worker,mode=max
+
+  deploy:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/develop' && vars.AKS_DEPLOY == 'true'
+    needs: image
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      # autota 네임스페이스에만 권한이 있는 배포 계정의 kubeconfig(deploy/README.md).
+      - name: kubeconfig 준비
+        env:
+          KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}
+        run: |
+          if [ -z "$KUBE_CONFIG" ]; then
+            echo "::error::저장소 Secret KUBE_CONFIG가 비어 있다. deploy/README.md 6단계를 따른다."
+            exit 1
+          fi
+          install -m 700 -d "$RUNNER_TEMP/kube"
+          printf '%s' "$KUBE_CONFIG" > "$RUNNER_TEMP/kube/config"
+          chmod 600 "$RUNNER_TEMP/kube/config"
+          echo "KUBECONFIG=$RUNNER_TEMP/kube/config" >> "$GITHUB_ENV"
+      # 이미지 태그를 방금 올린 커밋 SHA로 바꿔 적용한다. 러너의 작업 폴더만 바뀌고 저장소 파일은 그대로다.
+      - name: 매니페스트 적용
+        working-directory: deploy/lint-worker
+        run: |
+          kustomize edit set image "ghcr.io/pproject-autota/lint-worker=ghcr.io/pproject-autota/lint-worker:${GITHUB_SHA}"
+          kubectl apply -k .
+      # 설정이 틀려 뜨자마자 끝나는 배포는 여기서 시간 초과로 실패한다(deployment.yaml의 minReadySeconds).
+      - name: 롤아웃 대기
+        run: kubectl -n autota rollout status deployment/lint-worker --timeout=180s
