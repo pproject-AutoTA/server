@@ -84,6 +84,7 @@ public class AssignmentService {
         return new AssignmentResponse.Problem(
                 problem.id(),
                 problem.title(),
+                problem.judgeMode(),
                 problem.resubmitAllowed(),
                 (int) problem.testcaseCount(),
                 submittedStudentCount,

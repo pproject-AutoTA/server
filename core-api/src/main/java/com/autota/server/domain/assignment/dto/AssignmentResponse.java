@@ -1,5 +1,6 @@
 package com.autota.server.domain.assignment.dto;
 
+import com.autota.server.domain.problem.entity.JudgeMode;
 import com.autota.server.domain.submission.entity.SubmissionStatus;
 import com.autota.server.domain.submission.entity.Verdict;
 
@@ -40,10 +41,12 @@ public record AssignmentResponse(
             Long id,
             @Schema(example = "두 수의 합")
             String title,
+            @Schema(description = "채점 방식. STDIO, PYTEST", example = "STDIO")
+            JudgeMode judgeMode,
             @Schema(description = "재제출 허용 여부", example = "true")
             boolean resubmitAllowed,
             /** 공개+비공개 합계 */
-            @Schema(description = "테스트케이스 수. 공개와 비공개 합계", example = "5")
+            @Schema(description = "테스트케이스 수. 공개와 비공개 합계. PYTEST면 테스트 함수 수", example = "5")
             int testcaseCount,
             /** 교수만 값, 학생은 null */
             @Schema(description = "제출한 학생 수. 학생에게는 null. 제출 기능 전까지 항상 null")
