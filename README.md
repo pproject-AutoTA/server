@@ -2,8 +2,6 @@
 
 Python 코드 과제 자동 채점 서비스 AutoTA의 서버 저장소입니다. 학생이 웹에서 코드를 제출하면 격리된 컨테이너에서 실행해 판정하고, 교수가 검토한 뒤 점수를 공개합니다.
 
-웹(React)은 [pproject-AutoTA/FE](https://github.com/pproject-AutoTA/FE) 저장소에 있습니다.
-
 ## 주요 기능
 
 - **자동 채점**: 제출마다 새 컨테이너를 띄워 실행하고 AC, WA, TLE, MLE, RE로 판정
@@ -47,17 +45,6 @@ Python 코드 과제 자동 채점 서비스 AutoTA의 서버 저장소입니다
 | `contracts/` | 큐 메시지 스키마 |
 | `sql/` | DB 스키마, seed |
 | `infra/` `deploy/` | Terraform, EC2 RabbitMQ compose, K8s 매니페스트 |
-
-## 로컬 실행
-
-Docker가 필요합니다.
-
-```bash
-cp .env.example .env        # DB, RabbitMQ 계정 값을 채운다
-docker compose up -d --build
-```
-
-API 서버는 `http://localhost:8080`에서 뜹니다. 서비스를 따로 띄우는 방법은 `judge-worker/`, `judge-image/`, `lint-worker/`의 README에 있습니다.
 
 ## 문서
 
